@@ -98,7 +98,13 @@ enum BinaryOperator {
   subtract('-'),
   multiply('*'),
   divide('/'),
-  match('@@');
+  match('@@'),
+  eq('='),
+  neq('<>'),
+  gt('>'),
+  gte('>='),
+  lt('<'),
+  lte('<=');
 
   const BinaryOperator(this.sql);
 
@@ -315,3 +321,11 @@ Expression<String> concatExpressions(
 /// Matches a `tsvector` expression against a `tsquery` expression.
 Predicate tsMatches(Expression<Object?> vector, Expression<Object?> query) =>
     BinaryExpression<bool>(vector, BinaryOperator.match, query).asPredicate();
+
+/// Compares two expressions, for example two columns.
+Predicate compareExpressions(
+  Expression<Object?> left,
+  BinaryOperator operator,
+  Expression<Object?> right,
+) =>
+    BinaryExpression<bool>(left, operator, right).asPredicate();

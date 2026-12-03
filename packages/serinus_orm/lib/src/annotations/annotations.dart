@@ -67,6 +67,16 @@ final class Column {
   const Column({this.name, this.length, this.unique = false, this.defaultValue});
 }
 
+/// Marks a `String` field as PostgreSQL `uuid`.
+final class Uuid {
+  const Uuid();
+}
+
+/// Marks a `DateTime` field as PostgreSQL `date`.
+final class Date {
+  const Date();
+}
+
 /// Marks a `List` or `Map` field as `jsonb`.
 ///
 /// Without this annotation a `List<T>` maps to a PostgreSQL array. Use

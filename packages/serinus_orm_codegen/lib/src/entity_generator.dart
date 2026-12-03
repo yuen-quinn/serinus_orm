@@ -594,6 +594,8 @@ final class _EntityContext {
       final version = _annotation(field, 'Version');
       final softDelete = _annotation(field, 'SoftDelete');
       final jsonb = _annotation(field, 'Jsonb');
+      final uuid = _annotation(field, 'Uuid');
+      final date = _annotation(field, 'Date');
 
       columns.add(
         _ColumnSpec.from(
@@ -607,6 +609,8 @@ final class _EntityContext {
           version: version,
           softDelete: softDelete,
           jsonb: jsonb,
+          uuid: uuid,
+          date: date,
         ),
       );
     }
@@ -790,6 +794,8 @@ final class _ColumnSpec {
     required DartObject? version,
     required DartObject? softDelete,
     DartObject? jsonb,
+    DartObject? uuid,
+    DartObject? date,
   }) {
     final columnReader = column == null ? null : ConstantReader(column);
     final idReader = id == null ? null : ConstantReader(id);
@@ -834,6 +840,12 @@ final class _ColumnSpec {
 
     if (jsonb != null && type == 'array') {
       type = 'jsonb';
+    }
+    if (uuid != null) {
+      type = 'uuid';
+    }
+    if (date != null) {
+      type = 'date';
     }
 
     return _ColumnSpec(
