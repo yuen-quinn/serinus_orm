@@ -1,0 +1,238 @@
+import '../metadata/metadata.dart';
+import '../runtime/errors.dart';
+import '../runtime/orm_session.dart';
+import 'field.dart';
+import 'predicate.dart';
+import 'sql_builder.dart';
+
+/// A lazy query over one entity table.
+final class EntityQuery<T> {
+  EntityQuery(
+    this.session,
+    this.meta, {
+    List<Predicate> where = const [],
+    List<OrderBy> orderBy = const [],
+    int? limit,
+    int? offset,
+    bool forUpdate = false,
+    bool skipLocked = false,
+    bool withDeleted = false,
+  })  : _where = where,
+        _orderBy = orderBy,
+        _limit = limit,
+        _offset = offset,
+        _forUpdate = forUpdate,
+        _skipLocked = skipLocked,
+        _withDeleted = withDeleted;
+
+  final OrmSession session;
+  final EntityMeta<T> meta;
+
+  final List<Predicate> _where;
+  final List<OrderBy> _orderBy;
+  final int? _limit;
+  final int? _offset;
+  final bool _forUpdate;
+  final bool _skipLocked;
+  final bool _withDeleted;
+
+  EntityQuery<T> where(Predicate predicate) => _copyWith(
+        where: [..._where, predicate],
+      );
+
+  EntityQuery<T> orderBy(OrderBy order) => _copyWith(
+        orderBy: [..._orderBy, order],
+      );
+
+  EntityQuery<T> limit(int count) => _copyWith(limit: count);
+
+  EntityQuery<T> offset(int count) => _copyWith(offset: count);
+
+  EntityQuery<T> forUpdate({bool skipLocked = false}) => _copyWith(
+        forUpdate: true,
+        skipLocked: skipLocked,
+      );
+
+  /// Includes rows marked as soft-deleted.
+  EntityQuery<T> withDeleted() => _copyWith(withDeleted: true);
+
+  EntityQuery<T> _copyWith({
+    List<Predicate>? where,
+    List<OrderBy>? orderBy,
+    int? limit,
+    int? offset,
+    bool? forUpdate,
+    bool? skipLocked,
+    bool? withDeleted,
+  }) {
+    return EntityQuery<T>(
+      session,
+      meta,
+      where: where ?? _where,
+      orderBy: orderBy ?? _orderBy,
+      limit: limit ?? _limit,
+      offset: offset ?? _offset,
+      forUpdate: forUpdate ?? _forUpdate,
+      skipLocked: skipLocked ?? _skipLocked,
+      withDeleted: withDeleted ?? _withDeleted,
+    );
+  }
+
+  Future<List<T>> toList() async {
+    final builder = SqlBuilder();
+    final sql = _selectSql(builder);
+    final result = await session.execute(sql, parameters: builder.parameters);
+    return [for (final row in result.rows) meta.fromRow(row)];
+  }
+
+  Future<T?> firstOrNull() async {
+    final builder = SqlBuilder();
+    final sql = _selectSql(builder, limitOverride: 1);
+    final result = await session.execute(sql, parameters: builder.parameters);
+    if (result.rows.isEmpty) return null;
+    return meta.fromRow(result.rows.first);
+  }
+
+  Future<T> first() async {
+    final value = await firstOrNull();
+    if (value == null) {
+      throw OrmNotFoundError('No ${meta.type} row matched the query');
+    }
+    return value;
+  }
+
+  Future<int> count() async {
+    final builder = SqlBuilder();
+    final where = _compileWhere(builder);
+    final buffer = StringBuffer('SELECT COUNT(*) AS "count" FROM ')
+      ..write(_table());
+    if (where != null) buffer.write(' WHERE $where');
+
+    final result = await session.execute(
+      buffer.toString(),
+      parameters: builder.parameters,
+    );
+    return result.rows.first.getInt('count');
+  }
+
+  Future<bool> exists() async {
+    final builder = SqlBuilder();
+    final where = _compileWhere(builder);
+    final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')..write(_table());
+    if (where != null) buffer.write(' WHERE $where');
+    buffer.write(' LIMIT 1');
+
+    final result = await session.execute(
+      buffer.toString(),
+      parameters: builder.parameters,
+    );
+    return result.rows.isNotEmpty;
+  }
+
+  /// Applies the assignments and returns the number of affected rows.
+  ///
+  /// `updated_at` is refreshed automatically and `version` is incremented for
+  /// entities that declare those columns.
+  Future<int> update(List<Assignment> assignments) async {
+    if (assignments.isEmpty) {
+      throw ArgumentError.value(assignments, 'assignments', 'Cannot be empty');
+    }
+    if (_where.isEmpty) {
+      throw OrmUnsafeMutationError(
+        'Refusing to update every ${meta.type} row. Add a where(...) clause.',
+      );
+    }
+
+    final values = <String, Object?>{
+      for (final assignment in assignments)
+        assignment.column.name: assignment.value,
+    };
+    final prepared = meta.prepareUpdate(values);
+    final builder = SqlBuilder();
+    final sets = <String>[];
+
+    for (final entry in prepared.entries) {
+      sets.add('${quoteColumn(entry.key)} = ${builder.bind(entry.value)}');
+    }
+
+    final versionColumns = meta.columns
+        .where((column) => column.version)
+        .toList(growable: false);
+    final versionColumn =
+        versionColumns.isEmpty ? null : versionColumns.first;
+    if (versionColumn != null && !values.containsKey(versionColumn.name)) {
+      sets.add(
+        '${quoteColumn(versionColumn.name)} = '
+        '${quoteColumn(versionColumn.name)} + 1',
+      );
+    }
+
+    final where = _compileWhere(builder);
+    final sql = 'UPDATE ${_table()} SET ${sets.join(', ')} WHERE $where';
+    final result = await session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    return result.affectedRows;
+  }
+
+  /// Deletes matching rows and returns the number of affected rows.
+  Future<int> delete() async {
+    if (_where.isEmpty) {
+      throw OrmUnsafeMutationError(
+        'Refusing to delete every ${meta.type} row. Add a where(...) clause.',
+      );
+    }
+
+    final builder = SqlBuilder();
+    final where = _compileWhere(builder);
+    final sql = 'DELETE FROM ${_table()} WHERE $where';
+    final result = await session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    return result.affectedRows;
+  }
+
+  String _selectSql(SqlBuilder builder, {int? limitOverride}) {
+    final where = _compileWhere(builder);
+    final buffer = StringBuffer('SELECT * FROM ${_table()}');
+    if (where != null) buffer.write(' WHERE $where');
+
+    if (_orderBy.isNotEmpty) {
+      buffer.write(
+        ' ORDER BY ${_orderBy.map((order) => order.compile()).join(', ')}',
+      );
+    }
+
+    final limit = limitOverride ?? _limit;
+    if (limit != null) buffer.write(' LIMIT $limit');
+    if (_offset != null) buffer.write(' OFFSET $_offset');
+
+    if (_forUpdate) {
+      buffer.write(' FOR UPDATE');
+      if (_skipLocked) buffer.write(' SKIP LOCKED');
+    }
+
+    return buffer.toString();
+  }
+
+  String? _compileWhere(SqlBuilder builder) {
+    final predicates = <Predicate>[..._where];
+    if (!_withDeleted) {
+      final softDeleteColumns = meta.columns
+          .where((column) => column.softDelete)
+          .toList(growable: false);
+      if (softDeleteColumns.isNotEmpty) {
+        predicates.add(nullPredicate(softDeleteColumns.first, isNull: true));
+      }
+    }
+
+    if (predicates.isEmpty) return null;
+    return predicates.map((predicate) => predicate.compile(builder)).join(
+          ' AND ',
+        );
+  }
+
+  String _table() => quoteTable(meta.table, schema: meta.schema);
+}

@@ -1,0 +1,208 @@
+/// Runtime metadata emitted by the code generator.
+library;
+
+import '../annotations/annotations.dart';
+import '../id/id_generator.dart';
+import '../runtime/orm_session.dart' show DbRow;
+
+/// PostgreSQL column types supported by the runtime.
+enum ColumnType {
+  integer,
+  bigint,
+  doublePrecision,
+  numeric,
+  text,
+  boolean,
+  timestamptz,
+  date,
+  time,
+  uuid,
+  jsonb,
+  bytea,
+  array,
+}
+
+/// Describes one entity column.
+final class ColumnMeta {
+  final String name;
+  final String property;
+  final ColumnType type;
+  final bool nullable;
+  final bool primaryKey;
+  final IdStrategy? idStrategy;
+  final bool createdAt;
+  final bool updatedAt;
+  final bool version;
+  final bool softDelete;
+  final bool unique;
+  final int? length;
+  final Object? defaultValue;
+
+  /// Element type for [ColumnType.array].
+  final ColumnType? elementType;
+
+  const ColumnMeta({
+    required this.name,
+    required this.property,
+    required this.type,
+    this.nullable = false,
+    this.primaryKey = false,
+    this.idStrategy,
+    this.createdAt = false,
+    this.updatedAt = false,
+    this.version = false,
+    this.softDelete = false,
+    this.unique = false,
+    this.length,
+    this.defaultValue,
+    this.elementType,
+  });
+
+  bool get isSnowflake => idStrategy == IdStrategy.snowflake;
+  bool get isAutoIncrement => idStrategy == IdStrategy.autoIncrement;
+}
+
+/// Relation kinds understood by the query planner.
+enum RelationKind { belongsTo, hasOne, hasMany }
+
+/// Describes a relation between two entities.
+final class RelationMeta {
+  final RelationKind kind;
+  final String property;
+  final Type target;
+  final String? foreignKey;
+  final String? localKey;
+
+  const RelationMeta({
+    required this.kind,
+    required this.property,
+    required this.target,
+    this.foreignKey,
+    this.localKey,
+  });
+}
+
+/// Describes an index declared on an entity.
+final class IndexMeta {
+  final String? name;
+  final List<String> columns;
+  final bool unique;
+  final IndexMethod method;
+
+  const IndexMeta({
+    required this.columns,
+    this.name,
+    this.unique = false,
+    this.method = IndexMethod.btree,
+  });
+}
+
+/// Describes an entity and knows how to materialise rows.
+final class EntityMeta<T> {
+  final Type type;
+  final String table;
+  final String? schema;
+  final List<ColumnMeta> columns;
+  final List<RelationMeta> relations;
+  final List<IndexMeta> indexes;
+  final T Function(DbRow row) fromRow;
+
+  EntityMeta({
+    required this.type,
+    required this.table,
+    required this.columns,
+    required this.fromRow,
+    this.schema,
+    this.relations = const [],
+    this.indexes = const [],
+  });
+
+  late final Map<String, ColumnMeta> _byName = {
+    for (final column in columns) column.name: column,
+  };
+
+  late final Map<String, ColumnMeta> _byProperty = {
+    for (final column in columns) column.property: column,
+  };
+
+  ColumnMeta get primaryKey =>
+      columns.firstWhere((column) => column.primaryKey);
+
+  ColumnMeta? columnByName(String name) => _byName[name];
+
+  ColumnMeta? columnByProperty(String property) => _byProperty[property];
+
+  ColumnMeta column(String name) {
+    final column = _byName[name];
+    if (column == null) {
+      throw ArgumentError.value(name, 'name', 'Unknown column on $table');
+    }
+    return column;
+  }
+
+  ColumnMeta property(String property) {
+    final column = _byProperty[property];
+    if (column == null) {
+      throw ArgumentError.value(
+        property,
+        'property',
+        'Unknown property on $table',
+      );
+    }
+    return column;
+  }
+
+  /// Fills generated columns (ids, timestamps, version, defaults) before an
+  /// insert.
+  Future<Map<String, Object?>> prepareInsert(
+    Map<String, Object?> values,
+    IdGenerator ids,
+  ) async {
+    final result = <String, Object?>{...values};
+    final now = DateTime.now().toUtc();
+
+    for (final column in columns) {
+      if (result.containsKey(column.name)) {
+        continue;
+      }
+      switch (column.idStrategy) {
+        case IdStrategy.snowflake:
+          result[column.name] = await ids.nextId();
+        case IdStrategy.autoIncrement:
+          // The database generates the value.
+          break;
+        case IdStrategy.assigned:
+          throw StateError(
+            'Missing value for assigned primary key '
+            '${type.toString()}.${column.property}',
+          );
+        case null:
+          if (column.createdAt || column.updatedAt) {
+            result[column.name] = now;
+          } else if (column.version) {
+            result[column.name] = 1;
+          } else if (column.defaultValue != null) {
+            result[column.name] = column.defaultValue;
+          }
+      }
+    }
+
+    return result;
+  }
+
+  /// Adds automatic `updated_at` and `version` assignments to an update.
+  Map<String, Object?> prepareUpdate(Map<String, Object?> values) {
+    final result = <String, Object?>{...values};
+    for (final column in columns) {
+      if (column.updatedAt && !result.containsKey(column.name)) {
+        result[column.name] = DateTime.now().toUtc();
+      }
+    }
+    return result;
+  }
+}
+
+/// Implemented by generated insert DTOs.
+abstract interface class InsertValues {
+  Map<String, Object?> toColumnValues();
+}

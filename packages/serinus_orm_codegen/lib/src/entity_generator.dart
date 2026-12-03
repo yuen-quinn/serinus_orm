@@ -1,0 +1,810 @@
+// ignore_for_file: prefer_single_quotes
+
+import 'dart:async';
+
+import 'package:analyzer/dart/constant/value.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
+import 'package:analyzer/dart/element/type.dart';
+import 'package:build/build.dart';
+import 'package:dart_style/dart_style.dart';
+import 'package:serinus_orm/serinus_orm.dart' show Table;
+import 'package:source_gen/source_gen.dart';
+
+/// Generates metadata, field tokens, insert DTOs, typed queries and static
+/// gateways for classes annotated with `@Table`.
+final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
+  SerinusOrmGenerator() : super(inPackage: 'serinus_orm');
+
+  final _formatter = DartFormatter(
+    languageVersion: DartFormatter.latestLanguageVersion,
+  );
+
+  @override
+  Future<String> generateForAnnotatedElement(
+    Element element,
+    ConstantReader annotation,
+    BuildStep buildStep,
+  ) async {
+    if (element is! ClassElement) return '';
+    if (element.isAbstract) {
+      throw InvalidGenerationSourceError(
+        '@Table can only be used on concrete classes.',
+        element: element,
+      );
+    }
+
+    final context = _EntityContext.from(element, annotation);
+    final code = _writeEntity(context);
+    return _formatter.format(code);
+  }
+
+  String _writeEntity(_EntityContext context) {
+    final className = context.className;
+    final gateway = context.gateway;
+    final metaName = '\$${className}Meta';
+    final fieldsClass = '\$${className}Fields';
+    final fieldsInstance = '\$${_lowerFirst(className)}Fields';
+    final insertName = '${className}Insert';
+    final queryName = '${className}Query';
+
+    final buffer = StringBuffer();
+
+    buffer.writeln('// GENERATED CODE - DO NOT MODIFY BY HAND.');
+    buffer.writeln();
+    buffer.writeln('final EntityMeta<$className> $metaName = EntityMeta<$className>(');
+    buffer.writeln('  type: $className,');
+    buffer.writeln("  table: '${_escape(context.table)}',");
+    if (context.schema != null) {
+      buffer.writeln("  schema: '${_escape(context.schema!)}',");
+    }
+    buffer.writeln('  columns: const [');
+    for (final column in context.columns) {
+      buffer.writeln('    ${_columnMeta(column)},');
+    }
+    buffer.writeln('  ],');
+    if (context.relations.isNotEmpty) {
+      buffer.writeln('  relations: const [');
+      for (final relation in context.relations) {
+        buffer.writeln('    ${_relationMeta(relation)},');
+      }
+      buffer.writeln('  ],');
+    }
+    if (context.indexes.isNotEmpty) {
+      buffer.writeln('  indexes: const [');
+      for (final index in context.indexes) {
+        buffer.writeln('    ${_indexMeta(index)},');
+      }
+      buffer.writeln('  ],');
+    }
+    buffer.writeln('  fromRow: (row) => $className(');
+    for (final column in context.columns) {
+      buffer.writeln(
+        '    ${column.property}: ${_readExpression(column)},',
+      );
+    }
+    buffer.writeln('  ),');
+    buffer.writeln(');');
+    buffer.writeln();
+
+    buffer.writeln('final $fieldsClass $fieldsInstance = '
+        '$fieldsClass($metaName);');
+    buffer.writeln();
+    buffer.writeln('final class $fieldsClass {');
+    buffer.writeln('  $fieldsClass(EntityMeta<$className> meta)');
+    for (var i = 0; i < context.columns.length; i++) {
+      final column = context.columns[i];
+      final prefix = i == 0 ? '      :' : '       ';
+      final suffix = i == context.columns.length - 1 ? ';' : ',';
+      buffer.writeln(
+        "$prefix ${column.property} = Field(meta.column('${column.name}'))$suffix",
+      );
+    }
+    for (final column in context.columns) {
+      buffer.writeln('  final Field<${column.dartType}> ${column.property};');
+    }
+    buffer.writeln('}');
+    buffer.writeln();
+
+    _writeInsert(buffer, context, insertName);
+    _writeQuery(
+      buffer,
+      context,
+      queryName,
+      fieldsClass,
+      fieldsInstance,
+      metaName,
+    );
+    _writeGateway(
+      buffer,
+      context,
+      gateway,
+      queryName,
+      fieldsClass,
+      fieldsInstance,
+      metaName,
+      insertName,
+    );
+
+    return buffer.toString();
+  }
+
+  void _writeInsert(
+    StringBuffer buffer,
+    _EntityContext context,
+    String insertName,
+  ) {
+    final insertable = context.columns.where((column) {
+      final generatedPrimaryKey =
+          column.primaryKey && column.idStrategy != 'assigned';
+      return !generatedPrimaryKey &&
+          !column.createdAt &&
+          !column.updatedAt &&
+          !column.version;
+    }).toList(growable: false);
+
+    buffer.writeln('final class $insertName implements InsertValues {');
+    if (insertable.isEmpty) {
+      buffer.writeln('  const $insertName();');
+    } else {
+      buffer.write('  const $insertName({');
+      final params = <String>[];
+      for (final column in insertable) {
+        if (column.nullable) {
+          params.add('this.${column.property}');
+        } else {
+          params.add('required this.${column.property}');
+        }
+      }
+      buffer.write(params.join(', '));
+      buffer.writeln('});');
+    }
+    for (final column in insertable) {
+      buffer.writeln('  final ${column.dartType} ${column.property};');
+    }
+    buffer.writeln();
+    buffer.writeln('  @override');
+    buffer.writeln('  Map<String, Object?> toColumnValues() => {');
+    for (final column in insertable) {
+      final encoded = column.enumName == null
+          ? column.property
+          : '${column.property}.name';
+      final value = "'${column.name}': $encoded";
+      if (column.nullable) {
+        buffer.writeln('        if (${column.property} != null) $value,');
+      } else {
+        buffer.writeln('        $value,');
+      }
+    }
+    buffer.writeln('      };');
+    buffer.writeln('}');
+    buffer.writeln();
+  }
+
+  void _writeQuery(
+    StringBuffer buffer,
+    _EntityContext context,
+    String queryName,
+    String fieldsClass,
+    String fieldsInstance,
+    String metaName,
+  ) {
+    final className = context.className;
+    buffer.writeln('final class $queryName {');
+    buffer.writeln('  $queryName(this._query);');
+    buffer.writeln();
+    buffer.writeln('  final EntityQuery<$className> _query;');
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName where(Predicate Function($fieldsClass) predicate) =>',
+    );
+    buffer.writeln(
+      '      $queryName(_query.where(predicate($fieldsInstance)));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName orderBy(OrderBy Function($fieldsClass) order) =>',
+    );
+    buffer.writeln(
+      '      $queryName(_query.orderBy(order($fieldsInstance)));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName limit(int count) => $queryName(_query.limit(count));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName offset(int count) => $queryName(_query.offset(count));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName withDeleted() => $queryName(_query.withDeleted());',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName forUpdate({bool skipLocked = false}) =>\n'
+      '      $queryName(_query.forUpdate(skipLocked: skipLocked));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<List<$className>> toList() => _query.toList();',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<$className?> firstOrNull() => _query.firstOrNull();',
+    );
+    buffer.writeln();
+    buffer.writeln('  Future<$className> first() => _query.first();');
+    buffer.writeln();
+    buffer.writeln('  Future<int> count() => _query.count();');
+    buffer.writeln();
+    buffer.writeln('  Future<bool> exists() => _query.exists();');
+    buffer.writeln();
+    buffer.writeln('  Future<int> delete() => _query.delete();');
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<int> update(List<Assignment> Function($fieldsClass) assignments) =>\n'
+      '      _query.update(assignments($fieldsInstance));',
+    );
+    buffer.writeln('}');
+    buffer.writeln();
+  }
+
+  void _writeGateway(
+    StringBuffer buffer,
+    _EntityContext context,
+    String gateway,
+    String queryName,
+    String fieldsClass,
+    String fieldsInstance,
+    String metaName,
+    String insertName,
+  ) {
+    final className = context.className;
+    buffer.writeln('final class $gateway {');
+    buffer.writeln('  const $gateway._();');
+    buffer.writeln();
+    buffer.writeln(
+      '  static final EntityRepository<$className> _repository = '
+      'EntityRepository($metaName);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static $queryName query() => $queryName('
+      'EntityQuery<$className>(OrmContext.session, $metaName));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static $queryName where('
+      'Predicate Function($fieldsClass) predicate) => '
+      'query().where(predicate);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<$className?> findByPk(Object id) => '
+      '_repository.findByPk(id);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<$className> insert($insertName values) => '
+      '_repository.insert(values);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<List<$className>> insertMany('
+      'List<$insertName> values) => _repository.insertMany(values);',
+    );
+    buffer.writeln();
+    buffer.writeln('  static Future<int> count() => query().count();');
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<int> nextId() => OrmContext.session.ids.nextId();',
+    );
+    buffer.writeln('}');
+    buffer.writeln();
+  }
+
+  String _columnMeta(_ColumnSpec column) {
+    final args = <String>[
+      "name: '${_escape(column.name)}'",
+      "property: '${_escape(column.property)}'",
+      'type: ColumnType.${column.type}',
+    ];
+    if (column.nullable) args.add('nullable: true');
+    if (column.primaryKey) args.add('primaryKey: true');
+    if (column.idStrategy != null) {
+      args.add('idStrategy: IdStrategy.${column.idStrategy}');
+    }
+    if (column.createdAt) args.add('createdAt: true');
+    if (column.updatedAt) args.add('updatedAt: true');
+    if (column.version) args.add('version: true');
+    if (column.softDelete) args.add('softDelete: true');
+    if (column.unique) args.add('unique: true');
+    if (column.length != null) args.add('length: ${column.length}');
+    if (column.elementType != null) {
+      args.add('elementType: ColumnType.${column.elementType}');
+    }
+    if (column.defaultValue != null) {
+      args.add('defaultValue: ${_literal(column.defaultValue!)}');
+    }
+    return 'ColumnMeta(${args.join(', ')})';
+  }
+
+  String _relationMeta(_RelationSpec relation) {
+    final args = <String>[
+      'kind: RelationKind.${relation.kind}',
+      "property: '${_escape(relation.property)}'",
+      'target: ${relation.target}',
+    ];
+    if (relation.foreignKey != null) {
+      args.add("foreignKey: '${_escape(relation.foreignKey!)}'");
+    }
+    if (relation.localKey != null) {
+      args.add("localKey: '${_escape(relation.localKey!)}'");
+    }
+    return 'RelationMeta(${args.join(', ')})';
+  }
+
+  String _indexMeta(_IndexSpec index) {
+    final columnList =
+        index.columns.map((c) => "'${_escape(c)}'").join(', ');
+    final args = <String>[
+      'columns: [$columnList]',
+      if (index.unique) 'unique: true',
+      'method: IndexMethod.${index.method}',
+    ];
+    if (index.name != null) {
+      args.insert(1, "name: '${_escape(index.name!)}'");
+    }
+    return 'IndexMeta(${args.join(', ')})';
+  }
+
+  String _readExpression(_ColumnSpec column) {
+    final name = column.name;
+    final nullable = column.nullable;
+    switch (column.type) {
+      case 'bigint':
+      case 'integer':
+        if (column.dartType.startsWith('BigInt')) {
+          return nullable
+              ? "row.getIntOrNull('$name') == null ? null : BigInt.from(row.getInt('$name'))"
+              : "BigInt.from(row.getInt('$name'))";
+        }
+        return nullable
+            ? "row.getIntOrNull('$name')"
+            : "row.getInt('$name')";
+      case 'doublePrecision':
+        return nullable
+            ? "row.getDoubleOrNull('$name')"
+            : "row.getDouble('$name')";
+      case 'boolean':
+        return nullable
+            ? "row.getBoolOrNull('$name')"
+            : "row.getBool('$name')";
+      case 'timestamptz':
+      case 'date':
+      case 'time':
+        return nullable
+            ? "row.getDateTimeOrNull('$name')"
+            : "row.getDateTime('$name')";
+      case 'jsonb':
+        return nullable
+            ? "row.getMapOrNull('$name')"
+            : "row.getMapOrNull('$name')!";
+      case 'bytea':
+        return nullable
+            ? "row['$name'] as Uint8List?"
+            : "row['$name'] as Uint8List";
+      case 'array':
+        final elementType = column.elementDartType!;
+        return nullable
+            ? "row.getListOrNull('$name')?.cast<$elementType>()"
+            : "row.getListOrNull('$name')!.cast<$elementType>()";
+      case 'text':
+      case 'uuid':
+        if (column.enumName != null) {
+          final enumName = column.enumName!;
+          if (nullable) {
+            return "row.getStringOrNull('$name') == null "
+                "? null "
+                ": $enumName.values.byName(row.getString('$name'))";
+          }
+          return "$enumName.values.byName(row.getString('$name'))";
+        }
+        return nullable
+            ? "row.getStringOrNull('$name')"
+            : "row.getString('$name')";
+      default:
+        throw InvalidGenerationSourceError(
+          'Unsupported column type ${column.type} for ${column.property}.',
+        );
+    }
+  }
+}
+
+final class _EntityContext {
+  _EntityContext({
+    required this.className,
+    required this.table,
+    required this.gateway,
+    required this.columns,
+    required this.relations,
+    required this.indexes,
+    this.schema,
+  });
+
+  final String className;
+  final String table;
+  final String? schema;
+  final String gateway;
+  final List<_ColumnSpec> columns;
+  final List<_RelationSpec> relations;
+  final List<_IndexSpec> indexes;
+
+  static _EntityContext from(ClassElement clazz, ConstantReader annotation) {
+    final className = clazz.displayName;
+    final table = annotation.peek('name')?.stringValue ?? _snake(className);
+    final schema = annotation.peek('schema')?.stringValue;
+    final gateway = annotation.peek('gateway')?.stringValue ??
+        _pluralize(className);
+
+    final columns = <_ColumnSpec>[];
+    final relations = <_RelationSpec>[];
+    final fields = clazz.fields
+        .where((field) => !field.isStatic)
+        .toList(growable: false);
+
+    for (final field in fields) {
+      final hasMany = _annotation(field, 'HasMany');
+      final hasOne = _annotation(field, 'HasOne');
+      final belongsTo = _annotation(field, 'BelongsTo');
+      if (hasMany != null || hasOne != null || belongsTo != null) {
+        relations.add(
+          _relationFrom(field, hasMany: hasMany, hasOne: hasOne, belongsTo: belongsTo),
+        );
+        continue;
+      }
+
+      final id = _annotation(field, 'Id');
+      final snowflake = _annotation(field, 'SnowflakeId');
+      final column = _annotation(field, 'Column');
+      final createdAt = _annotation(field, 'CreatedAt');
+      final updatedAt = _annotation(field, 'UpdatedAt');
+      final version = _annotation(field, 'Version');
+      final softDelete = _annotation(field, 'SoftDelete');
+
+      columns.add(
+        _ColumnSpec.from(
+          field,
+          clazz: clazz,
+          id: id,
+          snowflake: snowflake,
+          column: column,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+          version: version,
+          softDelete: softDelete,
+        ),
+      );
+    }
+
+    final primaryKeys = columns.where((column) => column.primaryKey).toList();
+    if (primaryKeys.isEmpty) {
+      throw InvalidGenerationSourceError(
+        'Entity $className must declare exactly one @Id field.',
+        element: clazz,
+      );
+    }
+    if (primaryKeys.length > 1) {
+      throw InvalidGenerationSourceError(
+        'Entity $className declares more than one @Id field.',
+        element: clazz,
+      );
+    }
+
+    final indexes = <_IndexSpec>[];
+    for (final metadata in clazz.metadata.annotations) {
+      final value = metadata.computeConstantValue();
+      if (value?.type?.getDisplayString() != 'Index') continue;
+      final reader = ConstantReader(value);
+      final columnsReader = reader.peek('columns')?.listValue ?? const [];
+      indexes.add(
+        _IndexSpec(
+          columns: columnsReader
+              .map((value) => ConstantReader(value).stringValue)
+              .whereType<String>()
+              .toList(growable: false),
+          name: reader.peek('name')?.stringValue,
+          unique: reader.peek('unique')?.boolValue ?? false,
+          method: _enumName(reader.peek('method'), 'btree'),
+        ),
+      );
+    }
+
+    return _EntityContext(
+      className: className,
+      table: table,
+      schema: schema,
+      gateway: gateway,
+      columns: columns,
+      relations: relations,
+      indexes: indexes,
+    );
+  }
+
+  static _RelationSpec _relationFrom(
+    FieldElement field, {
+    required DartObject? hasMany,
+    required DartObject? hasOne,
+    required DartObject? belongsTo,
+  }) {
+    final annotation = hasMany ?? hasOne ?? belongsTo!;
+    final kind = hasMany != null
+        ? 'hasMany'
+        : hasOne != null
+            ? 'hasOne'
+            : 'belongsTo';
+    final reader = ConstantReader(annotation);
+
+    String target;
+    if (hasMany != null) {
+      final type = field.type;
+      if (type is! InterfaceType ||
+          type.typeArguments.isEmpty ||
+          type.typeArguments.first is! InterfaceType) {
+        throw InvalidGenerationSourceError(
+          'Relation ${field.displayName} must be a List<Entity>.',
+          element: field,
+        );
+      }
+      target = _typeName(type.typeArguments.first);
+    } else {
+      target = _typeName(field.type);
+    }
+
+    return _RelationSpec(
+      kind: kind,
+      property: field.displayName,
+      target: target,
+      foreignKey: reader.peek('foreignKey')?.stringValue,
+      localKey: reader.peek('localKey')?.stringValue,
+    );
+  }
+}
+
+final class _ColumnSpec {
+  _ColumnSpec({
+    required this.property,
+    required this.name,
+    required this.type,
+    required this.dartType,
+    required this.nullable,
+    required this.primaryKey,
+    required this.idStrategy,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.version,
+    required this.softDelete,
+    required this.unique,
+    required this.length,
+    required this.defaultValue,
+    required this.enumName,
+    required this.elementType,
+    required this.elementDartType,
+  });
+
+  final String property;
+  final String name;
+  final String type;
+  final String dartType;
+  final bool nullable;
+  final bool primaryKey;
+  final String? idStrategy;
+  final bool createdAt;
+  final bool updatedAt;
+  final bool version;
+  final bool softDelete;
+  final bool unique;
+  final int? length;
+  final Object? defaultValue;
+  final String? enumName;
+  final String? elementType;
+  final String? elementDartType;
+
+  static _ColumnSpec from(
+    FieldElement field, {
+    required ClassElement clazz,
+    required DartObject? id,
+    required DartObject? snowflake,
+    required DartObject? column,
+    required DartObject? createdAt,
+    required DartObject? updatedAt,
+    required DartObject? version,
+    required DartObject? softDelete,
+  }) {
+    final columnReader = column == null ? null : ConstantReader(column);
+    final idReader = id == null ? null : ConstantReader(id);
+    final dartType = field.type.getDisplayString();
+    final nullable =
+        field.type.nullabilitySuffix == NullabilitySuffix.question;
+
+    final property = field.displayName;
+    final name =
+        columnReader?.peek('name')?.stringValue ?? _snake(property);
+
+    final isPrimary = id != null || snowflake != null;
+    final strategy = snowflake != null
+        ? 'snowflake'
+        : id == null
+            ? null
+            : _enumName(idReader?.peek('strategy'), 'autoIncrement');
+
+    String type;
+    String? enumName;
+    String? elementType;
+    String? elementDartType;
+
+    if (createdAt != null || updatedAt != null || softDelete != null) {
+      type = 'timestamptz';
+    } else if (version != null) {
+      type = 'integer';
+    } else if (_isEnum(field.type)) {
+      type = 'text';
+      enumName = _typeName(field.type);
+    } else if (_isList(field.type)) {
+      final element = (field.type as InterfaceType).typeArguments.first;
+      final base = _typeInfo(element);
+      type = 'array';
+      elementType = base.$1;
+      elementDartType = _typeName(element);
+    } else {
+      final info = _typeInfo(field.type);
+      type = info.$1;
+      enumName = info.$2;
+    }
+
+    return _ColumnSpec(
+      property: property,
+      name: name,
+      type: type,
+      dartType: dartType,
+      nullable: nullable,
+      primaryKey: isPrimary,
+      idStrategy: strategy,
+      createdAt: createdAt != null,
+      updatedAt: updatedAt != null,
+      version: version != null,
+      softDelete: softDelete != null,
+      unique: columnReader?.peek('unique')?.boolValue ?? false,
+      length: columnReader?.peek('length')?.intValue,
+      defaultValue: columnReader?.peek('defaultValue')?.objectValue,
+      enumName: enumName,
+      elementType: elementType,
+      elementDartType: elementDartType,
+    );
+  }
+}
+
+final class _RelationSpec {
+  const _RelationSpec({
+    required this.kind,
+    required this.property,
+    required this.target,
+    this.foreignKey,
+    this.localKey,
+  });
+
+  final String kind;
+  final String property;
+  final String target;
+  final String? foreignKey;
+  final String? localKey;
+}
+
+final class _IndexSpec {
+  const _IndexSpec({
+    required this.columns,
+    required this.method,
+    this.name,
+    this.unique = false,
+  });
+
+  final List<String> columns;
+  final String? name;
+  final bool unique;
+  final String method;
+}
+
+(String, String?) _typeInfo(DartType type) {
+  if (type.isDartCoreInt) return ('bigint', null);
+  if (type.isDartCoreDouble) return ('doublePrecision', null);
+  if (type.isDartCoreNum) return ('doublePrecision', null);
+  if (type.isDartCoreString) return ('text', null);
+  if (type.isDartCoreBool) return ('boolean', null);
+
+  final name = _typeName(type);
+  if (name == 'DateTime') return ('timestamptz', null);
+  if (name == 'Uint8List') return ('bytea', null);
+  if (name == 'BigInt') return ('bigint', null);
+  if (_isMap(type)) return ('jsonb', null);
+  if (_isEnum(type)) return ('text', null);
+  if (_isList(type)) return ('array', null);
+  throw InvalidGenerationSourceError(
+    'Unsupported field type ${type.getDisplayString()}.',
+  );
+}
+
+bool _isEnum(DartType type) =>
+    type is InterfaceType && type.element is EnumElement;
+
+bool _isList(DartType type) =>
+    type is InterfaceType && type.element.name == 'List';
+
+bool _isMap(DartType type) =>
+    type is InterfaceType && type.element.name == 'Map';
+
+DartObject? _annotation(Element element, String typeName) {
+  for (final metadata in element.metadata.annotations) {
+    final value = metadata.computeConstantValue();
+    if (value?.type?.getDisplayString() == typeName) return value;
+  }
+  return null;
+}
+
+String _enumName(ConstantReader? reader, String fallback) {
+  if (reader == null || reader.isNull) return fallback;
+  final revived = reader.revive();
+  final accessor = revived.accessor;
+  final dot = accessor.lastIndexOf('.');
+  return dot == -1 ? accessor : accessor.substring(dot + 1);
+}
+
+String _typeName(DartType type) {
+  final display = type.getDisplayString();
+  return display.endsWith('?')
+      ? display.substring(0, display.length - 1)
+      : display;
+}
+
+String _lowerFirst(String value) {
+  if (value.isEmpty) return value;
+  return value[0].toLowerCase() + value.substring(1);
+}
+
+String _snake(String value) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < value.length; i++) {
+    final char = value[i];
+    final isUpper = char.toUpperCase() == char && char.toLowerCase() != char;
+    if (isUpper && i > 0) buffer.write('_');
+    buffer.write(char.toLowerCase());
+  }
+  return buffer.toString();
+}
+
+String _pluralize(String name) {
+  if (name.endsWith('y') &&
+      !name.endsWith('ay') &&
+      !name.endsWith('ey') &&
+      !name.endsWith('oy')) {
+    return '${name.substring(0, name.length - 1)}ies';
+  }
+  if (name.endsWith('s') ||
+      name.endsWith('x') ||
+      name.endsWith('z') ||
+      name.endsWith('ch') ||
+      name.endsWith('sh')) {
+    return '${name}es';
+  }
+  return '${name}s';
+}
+
+String _escape(String value) => value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+
+String _literal(Object value) {
+  if (value is String) return "'${_escape(value)}'";
+  if (value is num || value is bool) return value.toString();
+  throw InvalidGenerationSourceError(
+    'Unsupported default value type ${value.runtimeType}.',
+  );
+}

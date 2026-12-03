@@ -1,0 +1,17 @@
+name: serinus_orm
+description: >-
+  Type-safe, SQL-free PostgreSQL ORM for Serinus with generated static
+  gateways, declarative migrations and Snowflake IDs.
+version: 0.1.0-dev.1
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+
+dependencies:
+  postgres: ^3.7.0
+  serinus: '>=2.1.7 <3.0.0'
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

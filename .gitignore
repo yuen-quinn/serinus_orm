@@ -1,0 +1,19 @@
+# Dart / Pub
+.dart_tool/
+.packages
+build/
+coverage/
+doc/api/
+**/pubspec.lock
+*.g.part
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+
+# Logs
+*.log

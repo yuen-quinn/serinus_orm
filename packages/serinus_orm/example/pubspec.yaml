@@ -1,0 +1,17 @@
+name: serinus_orm_example
+description: Example entities for serinus_orm code generation.
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+
+dependencies:
+  serinus_orm:
+    path: ..
+
+dev_dependencies:
+  build_runner: ^2.15.1
+  serinus_orm_codegen:
+    path: ../../serinus_orm_codegen
+  lints: ^6.0.0
+  test: ^1.25.6

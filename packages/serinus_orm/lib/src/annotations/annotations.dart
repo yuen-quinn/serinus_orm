@@ -1,0 +1,143 @@
+/// Annotations used to describe entities and their database mapping.
+library;
+
+/// Marks a class as a database entity.
+///
+/// ```dart
+/// @Table('users')
+/// class User { ... }
+/// ```
+final class Table {
+  /// Explicit table name. Defaults to the snake_case class name.
+  ///
+  /// Pass `null` to derive the name from the class name.
+  final String? name;
+
+  /// Optional PostgreSQL schema. Defaults to `public`.
+  final String? schema;
+
+  /// Name of the generated static gateway class.
+  ///
+  /// Defaults to the pluralised entity name, for example `User` -> `Users`.
+  final String? gateway;
+
+  const Table(this.name, {this.schema, this.gateway});
+}
+
+/// Primary key strategy.
+enum IdStrategy {
+  /// The database generates the value (`bigserial` / identity).
+  autoIncrement,
+
+  /// The ORM generates a Snowflake id before inserting.
+  snowflake,
+
+  /// The application must provide the value.
+  assigned,
+}
+
+/// Marks a field as the primary key.
+final class Id {
+  final IdStrategy strategy;
+
+  const Id({this.strategy = IdStrategy.autoIncrement});
+}
+
+/// Shorthand for `@Id(strategy: IdStrategy.snowflake)`.
+final class SnowflakeId {
+  const SnowflakeId();
+}
+
+/// Marks a field as a database column.
+///
+/// Fields without an annotation are ignored unless they are relations.
+final class Column {
+  /// Explicit column name. Defaults to snake_case of the field name.
+  final String? name;
+
+  /// Maximum length for textual columns.
+  final int? length;
+
+  /// Whether the column has a unique constraint.
+  final bool unique;
+
+  /// A constant default value. SQL expressions are not supported.
+  final Object? defaultValue;
+
+  const Column({this.name, this.length, this.unique = false, this.defaultValue});
+}
+
+/// Marks a field that is filled with the current time on insert.
+final class CreatedAt {
+  const CreatedAt();
+}
+
+/// Marks a field that is refreshed with the current time on every update.
+final class UpdatedAt {
+  const UpdatedAt();
+}
+
+/// Marks an integer field used for optimistic locking.
+final class Version {
+  const Version();
+}
+
+/// Marks a nullable timestamp field used for soft deletes.
+final class SoftDelete {
+  const SoftDelete();
+}
+
+/// Declares an index on the entity table.
+///
+/// Column names are schema-level identifiers; they never appear in query
+/// code.
+final class Index {
+  final List<String> columns;
+  final String? name;
+  final bool unique;
+  final IndexMethod method;
+
+  const Index(
+    this.columns, {
+    this.name,
+    this.unique = false,
+    this.method = IndexMethod.btree,
+  });
+}
+
+/// PostgreSQL index access method.
+enum IndexMethod { btree, hash, gin, gist, brin }
+
+/// Declares a one-to-many relation.
+///
+/// The foreign key defaults to the owning entity's `BelongsTo` field.
+final class HasMany {
+  /// Column on the target table that references this entity.
+  final String? foreignKey;
+
+  /// Local column referenced by [foreignKey]. Defaults to the primary key.
+  final String? localKey;
+
+  const HasMany({this.foreignKey, this.localKey});
+}
+
+/// Declares a one-to-one relation.
+final class HasOne {
+  final String? foreignKey;
+  final String? localKey;
+
+  const HasOne({this.foreignKey, this.localKey});
+}
+
+/// Declares the owning side of a many-to-one relation.
+final class BelongsTo {
+  /// Column on this table that stores the target key.
+  ///
+  /// Defaults to the snake_case of the field name with an `_id` suffix.
+  final String? foreignKey;
+
+  /// Column on the target table. Defaults to its primary key.
+  final String? localKey;
+
+  const BelongsTo({this.foreignKey, this.localKey});
+}

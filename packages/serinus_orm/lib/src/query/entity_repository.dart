@@ -1,0 +1,118 @@
+import '../metadata/metadata.dart';
+import '../runtime/errors.dart';
+import '../runtime/orm_context.dart';
+import 'entity_query.dart';
+import 'field.dart';
+import 'sql_builder.dart';
+
+/// Table-level operations shared by generated static gateways.
+final class EntityRepository<T> {
+  const EntityRepository(this.meta);
+
+  final EntityMeta<T> meta;
+
+  EntityQuery<T> query() => EntityQuery<T>(OrmContext.session, meta);
+
+  Future<T?> findByPk(Object id) {
+    return query().where(Field<Object?>(meta.primaryKey).eq(id)).firstOrNull();
+  }
+
+  Future<T> insert(InsertValues values) async {
+    final session = OrmContext.session;
+    final row = await meta.prepareInsert(
+      values.toColumnValues(),
+      session.ids,
+    );
+    _validateInsert(row);
+
+    final builder = SqlBuilder();
+    final columns = row.keys.toList(growable: false);
+    final placeholders = [
+      for (final column in columns) builder.bind(row[column]),
+    ];
+
+    final sql =
+        'INSERT INTO ${_table()} '
+        '(${columns.map(quoteColumn).join(', ')}) '
+        'VALUES (${placeholders.join(', ')}) '
+        'RETURNING *';
+
+    final result = await session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    if (result.rows.isEmpty) {
+      throw OrmMappingError('Insert into ${meta.table} returned no row');
+    }
+    return meta.fromRow(result.rows.first);
+  }
+
+  Future<List<T>> insertMany(List<InsertValues> values) async {
+    if (values.isEmpty) return const [];
+
+    final session = OrmContext.session;
+    final rows = <Map<String, Object?>>[
+      for (final value in values)
+        await meta.prepareInsert(value.toColumnValues(), session.ids),
+    ];
+
+    final columns = <String>{
+      for (final row in rows) ...row.keys,
+    }.toList(growable: false);
+
+    for (final row in rows) {
+      for (final column in columns) {
+        if (row.containsKey(column)) continue;
+        final metaColumn = meta.column(column);
+        if (metaColumn.nullable) {
+          row[column] = null;
+        } else {
+          throw OrmMappingError(
+            'Missing value for required column ${meta.table}.$column',
+          );
+        }
+      }
+      _validateInsert(row);
+    }
+
+    final builder = SqlBuilder();
+    final valueGroups = <String>[];
+    for (final row in rows) {
+      final placeholders = [
+        for (final column in columns) builder.bind(row[column]),
+      ];
+      valueGroups.add('(${placeholders.join(', ')})');
+    }
+
+    final sql =
+        'INSERT INTO ${_table()} '
+        '(${columns.map(quoteColumn).join(', ')}) '
+        'VALUES ${valueGroups.join(', ')} '
+        'RETURNING *';
+
+    final result = await session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    return [for (final row in result.rows) meta.fromRow(row)];
+  }
+
+  void _validateInsert(Map<String, Object?> row) {
+    for (final column in meta.columns) {
+      if (row.containsKey(column.name)) continue;
+      if (column.nullable ||
+          column.primaryKey ||
+          column.createdAt ||
+          column.updatedAt ||
+          column.version ||
+          column.defaultValue != null) {
+        continue;
+      }
+      throw OrmMappingError(
+        'Missing value for required column ${meta.table}.${column.name}',
+      );
+    }
+  }
+
+  String _table() => quoteTable(meta.table, schema: meta.schema);
+}
