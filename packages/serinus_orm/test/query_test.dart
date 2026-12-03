@@ -212,4 +212,74 @@ void main() {
 
     expect(session.lastSql, contains('"name" IS NULL'));
   });
+
+  test('offset pagination returns total and bounds', () async {
+    session.enqueue(
+      const DbResult(rows: [DbRow({'count': 25})], affectedRows: 1),
+    );
+    session.enqueue(
+      DbResult(rows: [_row(11), _row(12)], affectedRows: 2),
+    );
+
+    final page = await testUsers.query().paginate(page: 2, pageSize: 10);
+
+    expect(page.items.map((row) => row.id), [11, 12]);
+    expect(page.total, 25);
+    expect(page.page, 2);
+    expect(page.pageSize, 10);
+    expect(page.pageCount, 3);
+    expect(page.hasNext, isTrue);
+    expect(page.hasPrevious, isTrue);
+    expect(session.calls[0].sql, contains('COUNT(*)'));
+    expect(session.calls[1].sql, contains('LIMIT 10 OFFSET 10'));
+  });
+
+  test('cursor pagination uses the primary key and returns next cursor', () async {
+    session.enqueue(
+      DbResult(rows: [_row(1), _row(2), _row(3)], affectedRows: 3),
+    );
+
+    final page = await testUsers.query().paginateAfter(
+      key: userFields.id,
+      keyOf: (user) => user.id,
+      limit: 2,
+    );
+
+    expect(page.items.map((row) => row.id), [1, 2]);
+    expect(page.nextCursor, 2);
+    expect(page.hasMore, isTrue);
+    expect(session.lastSql, contains('ORDER BY "id" ASC'));
+    expect(session.lastSql, contains('LIMIT 3'));
+  });
+
+  test('cursor pagination applies the cursor predicate', () async {
+    session.enqueue(
+      DbResult(rows: [_row(21), _row(22)], affectedRows: 2),
+    );
+
+    final page = await testUsers.query().paginateAfter(
+      key: userFields.id,
+      keyOf: (user) => user.id,
+      cursor: 20,
+      limit: 1,
+      ascending: false,
+    );
+
+    expect(page.items.map((row) => row.id), [21]);
+    expect(page.nextCursor, 21);
+    expect(page.hasMore, isTrue);
+    expect(session.lastSql, contains('"id" < \$1'));
+    expect(session.lastSql, contains('ORDER BY "id" DESC'));
+    expect(session.lastParameters, [20]);
+  });
 }
+
+DbRow _row(int id) => DbRow({
+      'id': id,
+      'email': 'u$id@example.com',
+      'name': 'User $id',
+      'created_at': DateTime.utc(2026),
+      'updated_at': DateTime.utc(2026),
+      'version': 1,
+      'deleted_at': null,
+    });

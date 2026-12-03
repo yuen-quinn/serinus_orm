@@ -26,11 +26,14 @@ final class FakeSession implements OrmSession {
   FakeSession({DbResult? result}) : _result = result ?? DbResult.empty;
 
   DbResult _result;
+  final List<DbResult> _queue = [];
   final List<QueryCall> calls = [];
   @override
   final FakeIdGenerator ids = FakeIdGenerator();
 
   set result(DbResult value) => _result = value;
+
+  void enqueue(DbResult value) => _queue.add(value);
 
   String get lastSql => calls.last.sql;
   List<Object?> get lastParameters => calls.last.parameters;
@@ -47,6 +50,7 @@ final class FakeSession implements OrmSession {
     List<Object?> parameters = const [],
   }) async {
     calls.add(QueryCall(sql, parameters));
+    if (_queue.isNotEmpty) return _queue.removeAt(0);
     return _result;
   }
 }

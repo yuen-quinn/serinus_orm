@@ -205,6 +205,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     String metaName,
   ) {
     final className = context.className;
+    final primaryKey = context.columns.firstWhere(
+      (column) => column.primaryKey,
+    );
     buffer.writeln('final class $queryName {');
     buffer.writeln('  $queryName(this._query);');
     buffer.writeln();
@@ -250,6 +253,26 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln(
       '  $queryName forUpdate({bool skipLocked = false}) =>\n'
       '      $queryName(_query.forUpdate(skipLocked: skipLocked));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<Page<$className>> paginate({int page = 1, int pageSize = 20}) =>\n'
+      '      _query.paginate(page: page, pageSize: pageSize);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<CursorPage<$className>> paginateAfter({\n'
+      '    Object? cursor,\n'
+      '    int limit = 20,\n'
+      '    bool ascending = true,\n'
+      '  }) =>\n'
+      '      _query.paginateAfter(\n'
+      '        key: $fieldsInstance.${primaryKey.property},\n'
+      '        keyOf: (entity) => entity.${primaryKey.property},\n'
+      '        cursor: cursor,\n'
+      '        limit: limit,\n'
+      '        ascending: ascending,\n'
+      '      );',
     );
     buffer.writeln();
     buffer.writeln(
@@ -346,6 +369,25 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '  static ProjectedQuery<$className, $fieldsClass> select(\n'
       '          List<Selection> Function($fieldsClass) selections) =>\n'
       '      query().select(selections);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<Page<$className>> paginate({\n'
+      '    int page = 1,\n'
+      '    int pageSize = 20,\n'
+      '  }) => query().paginate(page: page, pageSize: pageSize);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<CursorPage<$className>> paginateAfter({\n'
+      '    Object? cursor,\n'
+      '    int limit = 20,\n'
+      '    bool ascending = true,\n'
+      '  }) => query().paginateAfter(\n'
+      '        cursor: cursor,\n'
+      '        limit: limit,\n'
+      '        ascending: ascending,\n'
+      '      );',
     );
     buffer.writeln();
     buffer.writeln('  static Future<int> count() => query().count();');

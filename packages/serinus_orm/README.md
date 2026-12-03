@@ -23,6 +23,7 @@ Implemented in this first slice:
   static gateway
 - relation loading with `include` (hasMany / hasOne / belongsTo)
 - projections, aggregates, GROUP BY / HAVING, window functions
+- offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
 - schema introspection, schema diff and Dart migration generation
 - Serinus `OrmModule.forRoot` and `OrmRequestMiddleware`

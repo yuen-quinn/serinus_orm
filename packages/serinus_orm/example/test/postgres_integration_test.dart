@@ -123,6 +123,47 @@ void main() {
     expect(post.author?.email, email);
   });
 
+  test('offset and cursor pagination', () async {
+    final prefix = 'page-${DateTime.now().microsecondsSinceEpoch}';
+    for (var i = 0; i < 5; i++) {
+      await Users.insert(
+        UserInsert(
+          email: '$prefix-$i@x.dev',
+          displayName: 'Page $i',
+          role: Role.user,
+        ),
+      );
+    }
+
+    final offsetPage = await Users.where(
+      (u) => u.email.like('$prefix%'),
+    ).paginate(page: 1, pageSize: 2);
+
+    expect(offsetPage.total, 5);
+    expect(offsetPage.items, hasLength(2));
+    expect(offsetPage.hasNext, isTrue);
+    expect(offsetPage.hasPrevious, isFalse);
+
+    final first = await Users.where(
+      (u) => u.email.like('$prefix%'),
+    ).paginateAfter(limit: 2);
+    expect(first.items, hasLength(2));
+    expect(first.nextCursor, isNotNull);
+    expect(first.hasMore, isTrue);
+
+    final second = await Users.where(
+      (u) => u.email.like('$prefix%'),
+    ).paginateAfter(cursor: first.nextCursor, limit: 2);
+
+    expect(second.items, hasLength(2));
+    expect(
+      second.items.map((u) => u.id).toSet().intersection(
+            first.items.map((u) => u.id).toSet(),
+          ),
+      isEmpty,
+    );
+  });
+
   test('projection aggregates and window functions', () async {
     final groups = await Users
         .select((u) => [

@@ -31,6 +31,7 @@ Implemented:
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo)
 - projections, aggregates, GROUP BY / HAVING, window functions
+- offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
 - PostgreSQL introspection and real integration tests
 - `migrate up / down / status / generate` helper
@@ -96,6 +97,37 @@ final rows = await Users
 
 final total = rows.first.getInt('total');
 ```
+
+## Pagination
+
+Offset pagination:
+
+```dart
+final page = await Users
+    .where((u) => u.active.eq(true))
+    .orderBy((u) => u.createdAt.desc())
+    .paginate(page: 2, pageSize: 20);
+
+page.items;
+page.total;
+page.pageCount;
+page.hasNext;
+page.hasPrevious;
+```
+
+Keyset/cursor pagination:
+
+```dart
+final first = await Users
+    .where((u) => u.active.eq(true))
+    .paginateAfter(limit: 20);
+
+final next = await Users
+    .where((u) => u.active.eq(true))
+    .paginateAfter(cursor: first.nextCursor, limit: 20);
+```
+
+Cursor pagination orders by the primary key and avoids the deep `OFFSET` cost.
 
 ## JSONB paths
 

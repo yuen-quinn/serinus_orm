@@ -2,6 +2,7 @@ import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
 import 'field.dart';
+import 'page.dart';
 import 'predicate.dart';
 import 'relation.dart';
 import 'selection.dart';
@@ -129,6 +130,69 @@ final class EntityQuery<T> {
       throw OrmNotFoundError('No ${meta.type} row matched the query');
     }
     return value;
+  }
+
+  /// Returns one offset-based page.
+  ///
+  /// This executes a COUNT query and a SELECT query.
+  Future<Page<T>> paginate({int page = 1, int pageSize = 20}) async {
+    if (page < 1) {
+      throw ArgumentError.value(page, 'page', 'Must be >= 1');
+    }
+    if (pageSize < 1) {
+      throw ArgumentError.value(pageSize, 'pageSize', 'Must be >= 1');
+    }
+
+    final total = await count();
+    final items = await limit(pageSize)
+        .offset((page - 1) * pageSize)
+        .toList();
+    return Page(
+      items: items,
+      page: page,
+      pageSize: pageSize,
+      total: total,
+    );
+  }
+
+  /// Returns one keyset page ordered by [key].
+  ///
+  /// [keyOf] reads the key from an entity so the next cursor can be returned.
+  Future<CursorPage<T>> paginateAfter({
+    required Field<Object?> key,
+    required Object? Function(T item) keyOf,
+    Object? cursor,
+    int limit = 20,
+    bool ascending = true,
+  }) async {
+    if (limit < 1) {
+      throw ArgumentError.value(limit, 'limit', 'Must be >= 1');
+    }
+
+    final predicates = <Predicate>[..._where];
+    if (cursor != null) {
+      predicates.add(ascending ? key.gt(cursor) : key.lt(cursor));
+    }
+
+    final query = EntityQuery<T>(
+      session,
+      meta,
+      where: predicates,
+      orderBy: [ascending ? key.asc() : key.desc()],
+      limit: limit + 1,
+      forUpdate: _forUpdate,
+      skipLocked: _skipLocked,
+      withDeleted: _withDeleted,
+      includes: _includes,
+    );
+    final rows = await query.toList();
+    final hasMore = rows.length > limit;
+    final items = hasMore ? rows.sublist(0, limit) : rows;
+    return CursorPage(
+      items: items,
+      nextCursor: hasMore && items.isNotEmpty ? keyOf(items.last) : null,
+      hasMore: hasMore,
+    );
   }
 
   Future<int> count() async {

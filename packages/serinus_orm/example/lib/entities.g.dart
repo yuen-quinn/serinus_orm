@@ -149,6 +149,21 @@ final class UserQuery {
   UserQuery forUpdate({bool skipLocked = false}) =>
       UserQuery(_query.forUpdate(skipLocked: skipLocked));
 
+  Future<Page<User>> paginate({int page = 1, int pageSize = 20}) =>
+      _query.paginate(page: page, pageSize: pageSize);
+
+  Future<CursorPage<User>> paginateAfter({
+    Object? cursor,
+    int limit = 20,
+    bool ascending = true,
+  }) => _query.paginateAfter(
+    key: $userFields.id,
+    keyOf: (entity) => entity.id,
+    cursor: cursor,
+    limit: limit,
+    ascending: ascending,
+  );
+
   Future<List<User>> toList() => _query.toList();
 
   Future<User?> firstOrNull() => _query.firstOrNull();
@@ -198,6 +213,16 @@ final class Users {
   static ProjectedQuery<User, $UserFields> select(
     List<Selection> Function($UserFields) selections,
   ) => query().select(selections);
+
+  static Future<Page<User>> paginate({int page = 1, int pageSize = 20}) =>
+      query().paginate(page: page, pageSize: pageSize);
+
+  static Future<CursorPage<User>> paginateAfter({
+    Object? cursor,
+    int limit = 20,
+    bool ascending = true,
+  }) =>
+      query().paginateAfter(cursor: cursor, limit: limit, ascending: ascending);
 
   static Future<int> count() => query().count();
 
@@ -335,6 +360,21 @@ final class PostQuery {
   PostQuery forUpdate({bool skipLocked = false}) =>
       PostQuery(_query.forUpdate(skipLocked: skipLocked));
 
+  Future<Page<Post>> paginate({int page = 1, int pageSize = 20}) =>
+      _query.paginate(page: page, pageSize: pageSize);
+
+  Future<CursorPage<Post>> paginateAfter({
+    Object? cursor,
+    int limit = 20,
+    bool ascending = true,
+  }) => _query.paginateAfter(
+    key: $postFields.id,
+    keyOf: (entity) => entity.id,
+    cursor: cursor,
+    limit: limit,
+    ascending: ascending,
+  );
+
   Future<List<Post>> toList() => _query.toList();
 
   Future<Post?> firstOrNull() => _query.firstOrNull();
@@ -384,6 +424,16 @@ final class Posts {
   static ProjectedQuery<Post, $PostFields> select(
     List<Selection> Function($PostFields) selections,
   ) => query().select(selections);
+
+  static Future<Page<Post>> paginate({int page = 1, int pageSize = 20}) =>
+      query().paginate(page: page, pageSize: pageSize);
+
+  static Future<CursorPage<Post>> paginateAfter({
+    Object? cursor,
+    int limit = 20,
+    bool ascending = true,
+  }) =>
+      query().paginateAfter(cursor: cursor, limit: limit, ascending: ascending);
 
   static Future<int> count() => query().count();
 
