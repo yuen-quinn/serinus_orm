@@ -47,3 +47,8 @@ final class OrmTooManyRowsError extends OrmError {
 final class OrmUnsafeMutationError extends OrmError {
   const OrmUnsafeMutationError(super.message);
 }
+
+/// Thrown when a migration cannot be resolved or applied.
+final class MigrationError extends OrmError {
+  const MigrationError(super.message);
+}

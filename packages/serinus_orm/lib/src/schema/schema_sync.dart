@@ -28,22 +28,22 @@ final class SchemaSync {
   }
 
   static String _createTable(EntityMeta<Object?> entity) {
-    final columns = entity.columns.map(_columnDefinition).join(', ');
+    final columns = entity.columns.map(columnDefinition).join(', ');
     return 'CREATE TABLE IF NOT EXISTS ${_table(entity)} ($columns)';
   }
 
   static Iterable<String> _createIndexes(EntityMeta<Object?> entity) sync* {
     for (final index in entity.indexes) {
-      final name = index.name ??
-          _defaultIndexName(entity.table, index.columns);
-      final unique = index.unique ? 'UNIQUE ' : '';
-      final columns = index.columns.map(quoteColumn).join(', ');
-      yield 'CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
-          'ON ${_table(entity)} USING ${index.method.name} ($columns)';
+      yield indexStatement(
+        entity.table,
+        schema: entity.schema,
+        index: index,
+      );
     }
   }
 
-  static String _columnDefinition(ColumnMeta column) {
+  /// Returns the SQL fragment used for one column definition.
+  static String columnDefinition(ColumnMeta column) {
     final buffer = StringBuffer('${quoteColumn(column.name)} ');
 
     if (column.isAutoIncrement) {
@@ -105,8 +105,24 @@ final class SchemaSync {
     return '$elementSql[]';
   }
 
-  static String _defaultIndexName(String table, List<String> columns) {
-    final raw = 'idx_${table}_${columns.join('_')}';
+  /// Returns the `CREATE INDEX` statement for one index.
+  static String indexStatement(
+    String table, {
+    required IndexMeta index,
+    String? schema,
+  }) {
+    final name = indexName(table, index);
+    final unique = index.unique ? 'UNIQUE ' : '';
+    final columns = index.columns.map(quoteColumn).join(', ');
+    return 'CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
+        'ON ${quoteTable(table, schema: schema)} '
+        'USING ${index.method.name} ($columns)';
+  }
+
+  /// Returns the default or explicit index name.
+  static String indexName(String table, IndexMeta index) {
+    if (index.name != null) return index.name!;
+    final raw = 'idx_${table}_${index.columns.join('_')}';
     if (raw.length <= 63) return raw;
     return raw.substring(0, 63);
   }
