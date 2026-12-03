@@ -47,6 +47,83 @@ final class EntityRepository<T> {
     return meta.fromRow(result.rows.first);
   }
 
+  /// Inserts a row and applies `ON CONFLICT`.
+  ///
+  /// [conflictColumns] and [updateColumns] accept either column names or entity
+  /// property names. When [updateAll] is true every inserted column except the
+  /// conflict target, primary key and `created_at` is updated.
+  ///
+  /// Returns `null` when `DO NOTHING` was used and the row already existed.
+  Future<T?> upsert(
+    InsertValues values, {
+    required List<String> conflictColumns,
+    List<String> updateColumns = const [],
+    bool updateAll = false,
+  }) async {
+    if (conflictColumns.isEmpty) {
+      throw ArgumentError.value(
+        conflictColumns,
+        'conflictColumns',
+        'At least one conflict column is required',
+      );
+    }
+
+    final session = OrmContext.session;
+    final row = await meta.prepareInsert(
+      values.toColumnValues(),
+      session.ids,
+    );
+    _validateInsert(row);
+
+    final columns = row.keys.toList(growable: false);
+    final conflicts = conflictColumns.map(_columnName).toSet();
+    final targets = updateAll
+        ? columns
+            .where((name) {
+              final column = meta.column(name);
+              return !conflicts.contains(name) &&
+                  !column.primaryKey &&
+                  !column.createdAt;
+            })
+            .toList(growable: false)
+        : updateColumns.map(_columnName).toList(growable: false);
+
+    final builder = SqlBuilder();
+    final placeholders = [
+      for (final column in columns) builder.bind(row[column]),
+    ];
+
+    final suffix = targets.isEmpty
+        ? 'DO NOTHING'
+        : 'DO UPDATE SET ${targets.map((name) {
+            final quoted = quoteColumn(name);
+            return '$quoted = EXCLUDED.$quoted';
+          }).join(', ')}';
+
+    final sql =
+        'INSERT INTO ${_table()} '
+        '(${columns.map(quoteColumn).join(', ')}) '
+        'VALUES (${placeholders.join(', ')}) '
+        'ON CONFLICT (${conflicts.map(quoteColumn).join(', ')}) '
+        '$suffix '
+        'RETURNING *';
+
+    final result = await session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    if (result.rows.isEmpty) return null;
+    return meta.fromRow(result.rows.first);
+  }
+
+  String _columnName(String name) {
+    final byName = meta.columnByName(name);
+    if (byName != null) return byName.name;
+    final byProperty = meta.columnByProperty(name);
+    if (byProperty != null) return byProperty.name;
+    throw ArgumentError.value(name, 'name', 'Unknown column on ${meta.table}');
+  }
+
   Future<List<T>> insertMany(List<InsertValues> values) async {
     if (values.isEmpty) return const [];
 

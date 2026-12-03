@@ -97,12 +97,28 @@ final class Index {
   final bool unique;
   final IndexMethod method;
 
+  /// Optional operator class for the indexed column.
+  final IndexOpclass? opclass;
+
   const Index(
     this.columns, {
     this.name,
     this.unique = false,
     this.method = IndexMethod.btree,
+    this.opclass,
   });
+}
+
+/// PostgreSQL operator classes supported by the schema generator.
+enum IndexOpclass {
+  ginTrigram('gin_trgm_ops'),
+  gistTrigram('gist_trgm_ops'),
+  jsonbPathOps('jsonb_path_ops'),
+  textPatternOps('text_pattern_ops');
+
+  const IndexOpclass(this.sql);
+
+  final String sql;
 }
 
 /// PostgreSQL index access method.

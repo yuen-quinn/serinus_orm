@@ -129,6 +129,98 @@ final next = await Users
 
 Cursor pagination orders by the primary key and avoids the deep `OFFSET` cost.
 
+## Typed expressions
+
+PostgreSQL functions and computed predicates are built from a typed AST, never
+from SQL strings.
+
+```dart
+final searchText = SqlFunctions.coalesce([
+  user.name.expr,
+  const ValueExpression(''),
+]);
+final vector = SqlFunctions.toTsVector('simple', searchText);
+final query = SqlFunctions.websearchToTsQuery('simple', 'dart orm');
+
+final rows = await Users
+    .where((u) => tsMatches(vector, query))
+    .select((u) => [
+      u.id.named('id'),
+      SqlFunctions.tsRank(vector, query)
+          .cast(ColumnType.doublePrecision)
+          .named('rank'),
+    ])
+    .orderBy((u) => u.id.named('id'))
+    .toList();
+```
+
+`Expression` exposes `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `inList`,
+`between`, `isNull`, `isNotNull`, `like`, `ilike`, `cast`, `named` and
+`asPredicate`. `SqlFunctions` currently provides `toTsVector`, `toTsQuery`,
+`websearchToTsQuery`, `tsRank`, `similarity`, `concatWs`, `concat`, `length`,
+`lower`, `upper`, `coalesce` and `castToText`.
+
+## Upsert
+
+```dart
+final user = await Users.upsert(
+  UserInsert(email: 'alex@example.com', displayName: 'Alex'),
+  conflictColumns: ['email'],
+  updateColumns: ['display_name'],
+);
+```
+
+## Typed schema migrations
+
+DDL is built from the same AST and typed specs. Migrations never contain SQL
+strings.
+
+```dart
+await builder.addGeneratedColumn(
+  'packages',
+  GeneratedColumnSpec(
+    'name_lower',
+    ColumnType.text,
+    SqlFunctions.lower(packages.name.expr),
+    stored: false,
+  ),
+);
+
+await builder.createIndexSpec(
+  'packages',
+  IndexSpec(
+    name: 'packages_search_trgm',
+    expression: packages.name.expr.cast(ColumnType.text),
+    method: IndexMethod.gin,
+    opclass: IndexOpclass.ginTrigram,
+  ),
+);
+
+await builder.createIndexSpec(
+  'chunks',
+  IndexSpec(
+    name: 'chunks_pending',
+    columns: const ['package_id', 'id'],
+    where: chunks.embeddingModel.isNull(),
+  ),
+);
+
+await builder.addCheck(
+  'packages',
+  CheckSpec('packages_chunk_count_ck', packages.vectorChunkCount.gte(0)),
+);
+
+await builder.addForeignKey(
+  'chunks',
+  const ForeignKeySpec(
+    name: 'chunks_document_fk',
+    columns: ['document_id'],
+    referencesTable: 'package_documents',
+    referencedColumns: ['id'],
+  ),
+);
+```
+
 ## JSONB paths
 
 ```dart

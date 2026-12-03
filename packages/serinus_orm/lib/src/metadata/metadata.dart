@@ -90,11 +90,15 @@ final class IndexMeta {
   final bool unique;
   final IndexMethod method;
 
+  /// Optional operator class for the indexed column.
+  final IndexOpclass? opclass;
+
   const IndexMeta({
     required this.columns,
     this.name,
     this.unique = false,
     this.method = IndexMethod.btree,
+    this.opclass,
   });
 }
 

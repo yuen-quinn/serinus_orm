@@ -447,6 +447,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     if (index.name != null) {
       args.insert(1, "name: '${_escape(index.name!)}'");
     }
+    if (index.opclass != null) {
+      args.add('opclass: IndexOpclass.${index.opclass}');
+    }
     return 'IndexMeta(${args.join(', ')})';
   }
 
@@ -614,6 +617,7 @@ final class _EntityContext {
           name: reader.peek('name')?.stringValue,
           unique: reader.peek('unique')?.boolValue ?? false,
           method: _enumName(reader.peek('method'), 'btree'),
+          opclass: _optionalEnumName(reader.peek('opclass')),
         ),
       );
     }
@@ -860,12 +864,14 @@ final class _IndexSpec {
     required this.method,
     this.name,
     this.unique = false,
+    this.opclass,
   });
 
   final List<String> columns;
   final String? name;
   final bool unique;
   final String method;
+  final String? opclass;
 }
 
 ClassElement? _classOf(DartType type) {
@@ -981,7 +987,11 @@ DartObject? _annotation(Element element, String typeName) {
 }
 
 String _enumName(ConstantReader? reader, String fallback) {
-  if (reader == null || reader.isNull) return fallback;
+  return _optionalEnumName(reader) ?? fallback;
+}
+
+String? _optionalEnumName(ConstantReader? reader) {
+  if (reader == null || reader.isNull) return null;
   final revived = reader.revive();
   final accessor = revived.accessor;
   final dot = accessor.lastIndexOf('.');

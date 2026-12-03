@@ -118,9 +118,11 @@ final class SchemaSync {
     final name = indexName(table, index);
     final unique = index.unique ? 'UNIQUE ' : '';
     final columns = index.columns.map(quoteColumn).join(', ');
+    final opclass = index.opclass == null ? '' : ' ${index.opclass!.sql}';
+
     return 'CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
         'ON ${quoteTable(table, schema: schema)} '
-        'USING ${index.method.name} ($columns)';
+        'USING ${index.method.name} ($columns$opclass)';
   }
 
   /// Returns the default or explicit index name.

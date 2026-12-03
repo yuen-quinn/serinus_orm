@@ -1,5 +1,6 @@
 export 'entity_query.dart';
 export 'entity_repository.dart';
+export 'expression.dart';
 export 'field.dart';
 export 'json.dart';
 export 'page.dart';

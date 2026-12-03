@@ -1,4 +1,5 @@
 import '../metadata/metadata.dart';
+import 'expression.dart';
 import 'predicate.dart';
 import 'json.dart';
 import 'selection.dart';
@@ -8,6 +9,9 @@ final class Field<T> {
   const Field(this.column);
 
   final ColumnMeta column;
+
+  /// Typed expression form of this column.
+  Expression<T> get expr => ColumnExpression<T>(column);
 
   Predicate eq(T value) =>
       comparePredicate(column, CompareOperator.eq, _encode(value));

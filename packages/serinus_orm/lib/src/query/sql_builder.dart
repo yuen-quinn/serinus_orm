@@ -2,14 +2,35 @@
 library;
 
 final class SqlBuilder {
+  SqlBuilder({this.inlineLiterals = false});
+
+  /// When true, values are rendered as escaped literals instead of `$n`
+  /// placeholders. PostgreSQL utility statements (DDL) do not accept bind
+  /// parameters, so migrations use this mode.
+  final bool inlineLiterals;
+
   final List<Object?> parameters = [];
 
   String bind(Object? value) {
+    if (inlineLiterals) return _literal(value);
     parameters.add(value);
     return '\$${parameters.length}';
   }
 
   bool get isEmpty => parameters.isEmpty;
+
+  static String _literal(Object? value) {
+    if (value == null) return 'NULL';
+    if (value is bool) return value ? 'TRUE' : 'FALSE';
+    if (value is num) return value.toString();
+    if (value is String) return "'${value.replaceAll("'", "''")}'";
+    if (value is DateTime) return "'${value.toUtc().toIso8601String()}'";
+    throw ArgumentError.value(
+      value,
+      'value',
+      'Unsupported literal for DDL expression',
+    );
+  }
 }
 
 String quoteIdentifier(String identifier) {

@@ -1,5 +1,7 @@
 import '../annotations/annotations.dart';
 import '../metadata/metadata.dart';
+import '../query/expression.dart';
+import '../query/predicate.dart';
 import '../query/sql_builder.dart';
 import '../runtime/orm_session.dart';
 import '../schema/schema_sync.dart';
@@ -58,6 +60,87 @@ final class ColumnSpec {
         defaultValue: defaultValue,
         elementType: elementType,
       );
+}
+
+/// A generated column backed by a typed expression.
+final class GeneratedColumnSpec {
+  const GeneratedColumnSpec(
+    this.name,
+    this.type,
+    this.expression, {
+    this.stored = true,
+    this.nullable = true,
+  });
+
+  final String name;
+  final ColumnType type;
+  final Expression<Object?> expression;
+
+  /// PostgreSQL 18 supports `VIRTUAL` (computed on read, not stored).
+  final bool stored;
+  final bool nullable;
+}
+
+/// An index defined by columns or a typed expression.
+final class IndexSpec {
+  const IndexSpec({
+    this.name,
+    this.columns = const [],
+    this.expression,
+    this.unique = false,
+    this.method = IndexMethod.btree,
+    this.opclass,
+    this.where,
+  });
+
+  final String? name;
+  final List<String> columns;
+  final Expression<Object?>? expression;
+  final bool unique;
+  final IndexMethod method;
+  final IndexOpclass? opclass;
+  final Predicate? where;
+}
+
+/// A table check constraint backed by a typed predicate.
+final class CheckSpec {
+  const CheckSpec(this.name, this.predicate);
+
+  final String name;
+  final Predicate predicate;
+}
+
+enum ForeignKeyAction {
+  noAction('NO ACTION'),
+  restrict('RESTRICT'),
+  cascade('CASCADE'),
+  setNull('SET NULL'),
+  setDefault('SET DEFAULT');
+
+  const ForeignKeyAction(this.sql);
+
+  final String sql;
+}
+
+/// A typed foreign key.
+final class ForeignKeySpec {
+  const ForeignKeySpec({
+    required this.name,
+    required this.columns,
+    required this.referencesTable,
+    required this.referencedColumns,
+    this.onDelete = ForeignKeyAction.cascade,
+    this.onUpdate = ForeignKeyAction.noAction,
+    this.referencesSchema,
+  });
+
+  final String name;
+  final List<String> columns;
+  final String referencesTable;
+  final List<String> referencedColumns;
+  final ForeignKeyAction onDelete;
+  final ForeignKeyAction onUpdate;
+  final String? referencesSchema;
 }
 
 /// Short constructors for migration columns.
@@ -183,6 +266,99 @@ final class MigrationBuilder {
         SchemaSync.indexStatement(table, schema: schema, index: index),
       );
     }
+  }
+
+  /// Adds a generated column.
+  Future<void> addGeneratedColumn(
+    String table,
+    GeneratedColumnSpec spec, {
+    String? schema,
+  }) async {
+    final meta = ColumnSpec(
+      spec.name,
+      spec.type,
+      nullable: spec.nullable,
+    ).toColumnMeta();
+    final builder = SqlBuilder(inlineLiterals: true);
+    final expression = spec.expression.compile(builder);
+    await session.execute(
+      'ALTER TABLE ${quoteTable(table, schema: schema)} '
+      'ADD COLUMN ${quoteColumn(spec.name)} ${SchemaSync.sqlType(meta)} '
+      'GENERATED ALWAYS AS ($expression) '
+      '${spec.stored ? 'STORED' : 'VIRTUAL'}',
+    );
+  }
+
+  /// Creates an index from columns or a typed expression.
+  Future<void> createIndexSpec(
+    String table,
+    IndexSpec spec, {
+    String? schema,
+  }) async {
+    final name = _indexName(table, spec);
+    final builder = SqlBuilder(inlineLiterals: true);
+
+    final target = spec.expression != null
+        ? '(${spec.expression!.compile(builder)})'
+        : spec.columns.map(quoteColumn).join(', ');
+    final opclass = spec.opclass == null ? '' : ' ${spec.opclass!.sql}';
+    final where = spec.where == null
+        ? ''
+        : ' WHERE ${spec.where!.compile(builder)}';
+
+    await session.execute(
+      'CREATE ${spec.unique ? 'UNIQUE ' : ''}'
+      'INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
+      'ON ${quoteTable(table, schema: schema)} '
+      'USING ${spec.method.name} ($target$opclass)$where',
+    );
+  }
+
+  /// Adds a check constraint.
+  Future<void> addCheck(
+    String table,
+    CheckSpec check, {
+    String? schema,
+  }) async {
+    final builder = SqlBuilder(inlineLiterals: true);
+    final expression = check.predicate.compile(builder);
+    await session.execute(
+      'ALTER TABLE ${quoteTable(table, schema: schema)} '
+      'ADD CONSTRAINT ${quoteIdentifier(check.name)} '
+      'CHECK ($expression)',
+    );
+  }
+
+  /// Adds a foreign key constraint.
+  Future<void> addForeignKey(
+    String table,
+    ForeignKeySpec spec, {
+    String? schema,
+  }) async {
+    final local = spec.columns.map(quoteColumn).join(', ');
+    final referenced = spec.referencedColumns.map(quoteColumn).join(', ');
+    await session.execute(
+      'ALTER TABLE ${quoteTable(table, schema: schema)} '
+      'ADD CONSTRAINT ${quoteIdentifier(spec.name)} '
+      'FOREIGN KEY ($local) '
+      'REFERENCES ${quoteTable(spec.referencesTable, schema: spec.referencesSchema)} '
+      '($referenced) '
+      'ON DELETE ${spec.onDelete.sql} '
+      'ON UPDATE ${spec.onUpdate.sql}',
+    );
+  }
+
+  String _indexName(String table, IndexSpec spec) {
+    if (spec.name != null) return spec.name!;
+    if (spec.expression != null) {
+      throw ArgumentError.value(
+        spec,
+        'spec',
+        'Expression indexes must declare an explicit name',
+      );
+    }
+    final raw = 'idx_${table}_${spec.columns.join('_')}';
+    return raw.length <= 63 ? raw : raw.substring(0, 63);
   }
 
   Future<void> alterColumn(

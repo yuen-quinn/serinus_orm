@@ -14,6 +14,38 @@ void main() {
     expect(statements.first, contains('"deleted_at" timestamptz'));
   });
 
+  test('supports index operator classes', () {
+    final entity = EntityMeta<Object?>(
+      type: Object,
+      table: 'packages',
+      columns: const [
+        ColumnMeta(
+          name: 'id',
+          property: 'id',
+          type: ColumnType.bigint,
+          primaryKey: true,
+          idStrategy: IdStrategy.autoIncrement,
+        ),
+        ColumnMeta(name: 'name', property: 'name', type: ColumnType.text),
+      ],
+      indexes: const [
+        IndexMeta(
+          columns: ['name'],
+          method: IndexMethod.gin,
+          opclass: IndexOpclass.ginTrigram,
+        ),
+      ],
+      fromRow: (row) => Object(),
+    );
+
+    final statements = SchemaSync.createStatements(entity);
+
+    expect(
+      statements.last,
+      contains('USING gin ("name" gin_trgm_ops)'),
+    );
+  });
+
   test('applies every generated statement', () async {
     final session = _RecordingSession();
     final entity = EntityMeta<Object?>(
