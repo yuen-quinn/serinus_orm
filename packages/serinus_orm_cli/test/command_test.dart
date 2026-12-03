@@ -7,6 +7,7 @@ void main() {
     expect(parseMigrationCommand(['up']), MigrationCommand.up);
     expect(parseMigrationCommand(['down']), MigrationCommand.down);
     expect(parseMigrationCommand(['status']), MigrationCommand.status);
+    expect(parseMigrationCommand(['generate']), MigrationCommand.generate);
     expect(parseMigrationCommand(['--help']), MigrationCommand.help);
   });
 

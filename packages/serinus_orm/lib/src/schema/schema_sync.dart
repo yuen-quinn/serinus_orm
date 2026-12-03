@@ -62,6 +62,8 @@ final class SchemaSync {
     return buffer.toString();
   }
 
+  static String sqlType(ColumnMeta column) => _sqlType(column);
+
   static String _sqlType(ColumnMeta column) {
     final base = switch (column.type) {
       ColumnType.integer => 'integer',
@@ -71,6 +73,7 @@ final class SchemaSync {
       ColumnType.text => 'text',
       ColumnType.boolean => 'boolean',
       ColumnType.timestamptz => 'timestamptz',
+      ColumnType.timestamp => 'timestamp',
       ColumnType.date => 'date',
       ColumnType.time => 'time',
       ColumnType.uuid => 'uuid',
@@ -95,6 +98,7 @@ final class SchemaSync {
       ColumnType.text => 'text',
       ColumnType.boolean => 'boolean',
       ColumnType.timestamptz => 'timestamptz',
+      ColumnType.timestamp => 'timestamp',
       ColumnType.date => 'date',
       ColumnType.time => 'time',
       ColumnType.uuid => 'uuid',

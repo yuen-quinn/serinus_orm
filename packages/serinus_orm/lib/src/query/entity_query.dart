@@ -3,6 +3,7 @@ import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
 import 'field.dart';
 import 'predicate.dart';
+import 'relation.dart';
 import 'sql_builder.dart';
 
 /// A lazy query over one entity table.
@@ -17,13 +18,15 @@ final class EntityQuery<T> {
     bool forUpdate = false,
     bool skipLocked = false,
     bool withDeleted = false,
+    List<RelationRef<T, dynamic, dynamic>> includes = const [],
   })  : _where = where,
         _orderBy = orderBy,
         _limit = limit,
         _offset = offset,
         _forUpdate = forUpdate,
         _skipLocked = skipLocked,
-        _withDeleted = withDeleted;
+        _withDeleted = withDeleted,
+        _includes = includes;
 
   final OrmSession session;
   final EntityMeta<T> meta;
@@ -35,6 +38,7 @@ final class EntityQuery<T> {
   final bool _forUpdate;
   final bool _skipLocked;
   final bool _withDeleted;
+  final List<RelationRef<T, dynamic, dynamic>> _includes;
 
   EntityQuery<T> where(Predicate predicate) => _copyWith(
         where: [..._where, predicate],
@@ -56,6 +60,12 @@ final class EntityQuery<T> {
   /// Includes rows marked as soft-deleted.
   EntityQuery<T> withDeleted() => _copyWith(withDeleted: true);
 
+  /// Loads [relation] after the parent rows are fetched.
+  ///
+  /// Each include adds one batch query per relation, never one query per row.
+  EntityQuery<T> include<R, F>(RelationRef<T, R, F> relation) =>
+      _copyWith(includes: [..._includes, relation]);
+
   EntityQuery<T> _copyWith({
     List<Predicate>? where,
     List<OrderBy>? orderBy,
@@ -64,6 +74,7 @@ final class EntityQuery<T> {
     bool? forUpdate,
     bool? skipLocked,
     bool? withDeleted,
+    List<RelationRef<T, dynamic, dynamic>>? includes,
   }) {
     return EntityQuery<T>(
       session,
@@ -75,6 +86,7 @@ final class EntityQuery<T> {
       forUpdate: forUpdate ?? _forUpdate,
       skipLocked: skipLocked ?? _skipLocked,
       withDeleted: withDeleted ?? _withDeleted,
+      includes: includes ?? _includes,
     );
   }
 
@@ -82,7 +94,8 @@ final class EntityQuery<T> {
     final builder = SqlBuilder();
     final sql = _selectSql(builder);
     final result = await session.execute(sql, parameters: builder.parameters);
-    return [for (final row in result.rows) meta.fromRow(row)];
+    final rows = [for (final row in result.rows) meta.fromRow(row)];
+    return _applyIncludes(rows);
   }
 
   Future<T?> firstOrNull() async {
@@ -90,7 +103,16 @@ final class EntityQuery<T> {
     final sql = _selectSql(builder, limitOverride: 1);
     final result = await session.execute(sql, parameters: builder.parameters);
     if (result.rows.isEmpty) return null;
-    return meta.fromRow(result.rows.first);
+    final rows = await _applyIncludes([meta.fromRow(result.rows.first)]);
+    return rows.firstOrNull;
+  }
+
+  Future<List<T>> _applyIncludes(List<T> rows) async {
+    var current = rows;
+    for (final relation in _includes) {
+      current = await relation.load(session, current);
+    }
+    return current;
   }
 
   Future<T> first() async {

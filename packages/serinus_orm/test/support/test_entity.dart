@@ -36,6 +36,9 @@ final class TestUserInsert implements InsertValues {
 final EntityMeta<TestUser> testUserMeta = EntityMeta<TestUser>(
   type: TestUser,
   table: 'users',
+  indexes: const [
+    IndexMeta(columns: ['email'], unique: true),
+  ],
   columns: const [
     ColumnMeta(
       name: 'id',

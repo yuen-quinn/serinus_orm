@@ -1,3 +1,4 @@
+import '../annotations/annotations.dart';
 import '../metadata/metadata.dart';
 import '../query/sql_builder.dart';
 import '../runtime/orm_session.dart';
@@ -26,6 +27,8 @@ final class ColumnSpec {
   final ColumnType type;
   final bool nullable;
   final bool unique;
+  final bool primaryKey;
+  final bool autoIncrement;
   final int? length;
   final Object? defaultValue;
   final ColumnType? elementType;
@@ -35,6 +38,8 @@ final class ColumnSpec {
     this.type, {
     this.nullable = false,
     this.unique = false,
+    this.primaryKey = false,
+    this.autoIncrement = false,
     this.length,
     this.defaultValue,
     this.elementType,
@@ -46,6 +51,9 @@ final class ColumnSpec {
         type: type,
         nullable: nullable,
         unique: unique,
+        primaryKey: primaryKey,
+        idStrategy:
+            autoIncrement ? IdStrategy.autoIncrement : null,
         length: length,
         defaultValue: defaultValue,
         elementType: elementType,
@@ -61,6 +69,8 @@ final class Schema {
     ColumnType type, {
     bool nullable = false,
     bool unique = false,
+    bool primaryKey = false,
+    bool autoIncrement = false,
     int? length,
     Object? defaultValue,
     ColumnType? elementType,
@@ -70,6 +80,8 @@ final class Schema {
       type,
       nullable: nullable,
       unique: unique,
+      primaryKey: primaryKey,
+      autoIncrement: autoIncrement,
       length: length,
       defaultValue: defaultValue,
       elementType: elementType,
@@ -94,15 +106,33 @@ final class Schema {
     String name, {
     bool nullable = false,
     bool unique = false,
+    bool primaryKey = false,
+    bool autoIncrement = false,
   }) =>
-      column(name, ColumnType.bigint, nullable: nullable, unique: unique);
+      column(
+        name,
+        ColumnType.bigint,
+        nullable: nullable,
+        unique: unique,
+        primaryKey: primaryKey,
+        autoIncrement: autoIncrement,
+      );
 
   static ColumnSpec integer(
     String name, {
     bool nullable = false,
     bool unique = false,
+    bool primaryKey = false,
+    bool autoIncrement = false,
   }) =>
-      column(name, ColumnType.integer, nullable: nullable, unique: unique);
+      column(
+        name,
+        ColumnType.integer,
+        nullable: nullable,
+        unique: unique,
+        primaryKey: primaryKey,
+        autoIncrement: autoIncrement,
+      );
 
   static ColumnSpec boolean(
     String name, {
@@ -134,6 +164,44 @@ final class MigrationBuilder {
     for (final statement in SchemaSync.createStatements(entity)) {
       await session.execute(statement);
     }
+  }
+
+  Future<void> createTableSpec(
+    String table, {
+    String? schema,
+    required List<ColumnSpec> columns,
+    List<IndexMeta> indexes = const [],
+  }) async {
+    final columnSql =
+        columns.map((column) => SchemaSync.columnDefinition(column.toColumnMeta())).join(', ');
+    await session.execute(
+      'CREATE TABLE IF NOT EXISTS ${quoteTable(table, schema: schema)} '
+      '($columnSql)',
+    );
+    for (final index in indexes) {
+      await session.execute(
+        SchemaSync.indexStatement(table, schema: schema, index: index),
+      );
+    }
+  }
+
+  Future<void> alterColumn(
+    String table,
+    ColumnSpec column, {
+    String? schema,
+  }) async {
+    final meta = column.toColumnMeta();
+    final tableSql = quoteTable(table, schema: schema);
+    final columnSql = quoteColumn(column.name);
+    final typeSql = SchemaSync.sqlType(meta);
+    await session.execute(
+      'ALTER TABLE $tableSql ALTER COLUMN $columnSql '
+      'TYPE $typeSql USING $columnSql::$typeSql',
+    );
+    await session.execute(
+      'ALTER TABLE $tableSql ALTER COLUMN $columnSql '
+      '${column.nullable ? 'DROP NOT NULL' : 'SET NOT NULL'}',
+    );
   }
 
   Future<void> dropTable(

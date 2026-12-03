@@ -84,6 +84,21 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       );
     }
     buffer.writeln('  ),');
+    buffer.writeln('  applyRelations: (entity, relations) => $className(');
+    for (final column in context.columns) {
+      buffer.writeln('    ${column.property}: entity.${column.property},');
+    }
+    for (final relation in context.relations) {
+      final cast = relation.isList
+          ? 'List<${relation.target}>'
+          : relation.target;
+      buffer.writeln(
+        "    ${relation.property}: "
+        "(relations['${relation.property}'] as $cast?) ?? "
+        "entity.${relation.property},",
+      );
+    }
+    buffer.writeln('  ),');
     buffer.writeln(');');
     buffer.writeln();
 
@@ -222,6 +237,11 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
+      '  $queryName include<R, F>(RelationRef<$className, R, F> relation) =>\n'
+      '      $queryName(_query.include(relation));',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  $queryName forUpdate({bool skipLocked = false}) =>\n'
       '      $queryName(_query.forUpdate(skipLocked: skipLocked));',
     );
@@ -269,6 +289,27 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       'EntityRepository($metaName);',
     );
     buffer.writeln();
+    for (final relation in context.relations) {
+      buffer.writeln(
+        '  static final RelationRef<$className, ${relation.target}, '
+        '${relation.targetFieldsClass}> ${relation.property} = RelationRef(',
+      );
+      buffer.writeln('    parent: $metaName,');
+      buffer.writeln('    target: ${relation.targetMeta},');
+      buffer.writeln('    fields: ${relation.targetFields},');
+      buffer.writeln('    kind: RelationKind.${relation.kind},');
+      buffer.writeln("    property: '${_escape(relation.property)}',");
+      buffer.writeln("    localKey: '${_escape(relation.localKey)}',");
+      buffer.writeln("    foreignKey: '${_escape(relation.foreignKey)}',");
+      buffer.writeln(
+        '    localValue: (entity) => entity.${relation.parentValueProperty},',
+      );
+      buffer.writeln(
+        '    targetValue: (entity) => entity.${relation.targetValueProperty},',
+      );
+      buffer.writeln('  );');
+      buffer.writeln();
+    }
     buffer.writeln(
       '  static $queryName query() => $queryName('
       'EntityQuery<$className>(OrmContext.session, $metaName));',
@@ -335,13 +376,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       'kind: RelationKind.${relation.kind}',
       "property: '${_escape(relation.property)}'",
       'target: ${relation.target}',
+      "foreignKey: '${_escape(relation.foreignKey)}'",
+      "localKey: '${_escape(relation.localKey)}'",
     ];
-    if (relation.foreignKey != null) {
-      args.add("foreignKey: '${_escape(relation.foreignKey!)}'");
-    }
-    if (relation.localKey != null) {
-      args.add("localKey: '${_escape(relation.localKey!)}'");
-    }
     return 'RelationMeta(${args.join(', ')})';
   }
 
@@ -460,7 +497,13 @@ final class _EntityContext {
       final belongsTo = _annotation(field, 'BelongsTo');
       if (hasMany != null || hasOne != null || belongsTo != null) {
         relations.add(
-          _relationFrom(field, hasMany: hasMany, hasOne: hasOne, belongsTo: belongsTo),
+          _relationFrom(
+            field,
+            currentClass: clazz,
+            hasMany: hasMany,
+            hasOne: hasOne,
+            belongsTo: belongsTo,
+          ),
         );
         continue;
       }
@@ -534,6 +577,7 @@ final class _EntityContext {
 
   static _RelationSpec _relationFrom(
     FieldElement field, {
+    required ClassElement currentClass,
     required DartObject? hasMany,
     required DartObject? hasOne,
     required DartObject? belongsTo,
@@ -546,30 +590,73 @@ final class _EntityContext {
             : 'belongsTo';
     final reader = ConstantReader(annotation);
 
-    String target;
-    if (hasMany != null) {
-      final type = field.type;
-      if (type is! InterfaceType ||
-          type.typeArguments.isEmpty ||
-          type.typeArguments.first is! InterfaceType) {
-        throw InvalidGenerationSourceError(
-          'Relation ${field.displayName} must be a List<Entity>.',
-          element: field,
-        );
-      }
-      target = _typeName(type.typeArguments.first);
+    final targetType = hasMany != null
+        ? (field.type is InterfaceType &&
+                (field.type as InterfaceType).typeArguments.isNotEmpty
+            ? (field.type as InterfaceType).typeArguments.first
+            : field.type)
+        : field.type;
+    final targetClass = _classOf(targetType);
+    if (targetClass == null) {
+      throw InvalidGenerationSourceError(
+        'Relation ${field.displayName} must target an entity class.',
+        element: field,
+      );
+    }
+
+    final currentPk = _primaryKeyField(currentClass, field);
+    final targetPk = _primaryKeyField(targetClass, field);
+    final target = targetClass.displayName;
+
+    late final String foreignKey;
+    late final String localKey;
+    late final String parentValueProperty;
+    late final String targetValueProperty;
+
+    if (kind == 'belongsTo') {
+      foreignKey = reader.peek('foreignKey')?.stringValue ??
+          '${_snake(field.displayName)}_id';
+      localKey = reader.peek('localKey')?.stringValue ??
+          _columnName(targetClass, targetPk.displayName, field);
+      parentValueProperty = _columnProperty(currentClass, foreignKey);
+      targetValueProperty = targetPk.displayName;
     } else {
-      target = _typeName(field.type);
+      final inverse = _findBelongsTo(targetClass, currentClass.displayName);
+      String? inferredForeignKey;
+      if (inverse != null) {
+        final inverseAnnotation = _annotation(inverse, 'BelongsTo');
+        inferredForeignKey =
+            inverseAnnotation == null
+                ? null
+                : ConstantReader(inverseAnnotation)
+                    .peek('foreignKey')
+                    ?.stringValue;
+        inferredForeignKey ??= '${_snake(inverse.displayName)}_id';
+      }
+      foreignKey = reader.peek('foreignKey')?.stringValue ??
+          inferredForeignKey ??
+          '${_snake(currentClass.displayName)}_id';
+      localKey = reader.peek('localKey')?.stringValue ??
+          _columnName(currentClass, currentPk.displayName, field);
+      parentValueProperty = currentPk.displayName;
+      targetValueProperty = _columnProperty(targetClass, foreignKey);
     }
 
     return _RelationSpec(
       kind: kind,
       property: field.displayName,
       target: target,
-      foreignKey: reader.peek('foreignKey')?.stringValue,
-      localKey: reader.peek('localKey')?.stringValue,
+      targetMeta: '\$${target}Meta',
+      targetFieldsClass: '\$${target}Fields',
+      targetFields: '\$${_lowerFirst(target)}Fields',
+      foreignKey: foreignKey,
+      localKey: localKey,
+      parentValueProperty: parentValueProperty,
+      targetValueProperty: targetValueProperty,
+      isList: kind == 'hasMany',
     );
   }
+
 }
 
 final class _ColumnSpec {
@@ -690,15 +777,27 @@ final class _RelationSpec {
     required this.kind,
     required this.property,
     required this.target,
-    this.foreignKey,
-    this.localKey,
+    required this.targetMeta,
+    required this.targetFieldsClass,
+    required this.targetFields,
+    required this.foreignKey,
+    required this.localKey,
+    required this.parentValueProperty,
+    required this.targetValueProperty,
+    required this.isList,
   });
 
   final String kind;
   final String property;
   final String target;
-  final String? foreignKey;
-  final String? localKey;
+  final String targetMeta;
+  final String targetFieldsClass;
+  final String targetFields;
+  final String foreignKey;
+  final String localKey;
+  final String parentValueProperty;
+  final String targetValueProperty;
+  final bool isList;
 }
 
 final class _IndexSpec {
@@ -713,6 +812,82 @@ final class _IndexSpec {
   final String? name;
   final bool unique;
   final String method;
+}
+
+ClassElement? _classOf(DartType type) {
+  if (type is InterfaceType && type.element is ClassElement) {
+    return type.element as ClassElement;
+  }
+  return null;
+}
+
+FieldElement _fieldByName(ClassElement clazz, String name, Element context) {
+  for (final field in clazz.fields) {
+    if (!field.isStatic && field.displayName == name) return field;
+  }
+  throw InvalidGenerationSourceError(
+    'Field $name not found on ${clazz.displayName}.',
+    element: context,
+  );
+}
+
+FieldElement _primaryKeyField(ClassElement clazz, Element context) {
+  for (final field in clazz.fields) {
+    if (field.isStatic) continue;
+    if (_annotation(field, 'Id') != null ||
+        _annotation(field, 'SnowflakeId') != null) {
+      return field;
+    }
+  }
+  for (final field in clazz.fields) {
+    if (!field.isStatic && field.displayName == 'id') return field;
+  }
+  throw InvalidGenerationSourceError(
+    'Entity ${clazz.displayName} must declare an @Id field.',
+    element: context,
+  );
+}
+
+String _columnName(ClassElement clazz, String property, Element context) {
+  final field = _fieldByName(clazz, property, context);
+  final column = _annotation(field, 'Column');
+  return column == null
+      ? _snake(property)
+      : ConstantReader(column).peek('name')?.stringValue ?? _snake(property);
+}
+
+String _columnProperty(ClassElement clazz, String columnName) {
+  for (final field in clazz.fields) {
+    if (field.isStatic) continue;
+    final column = _annotation(field, 'Column');
+    final name = column == null
+        ? _snake(field.displayName)
+        : ConstantReader(column).peek('name')?.stringValue ??
+            _snake(field.displayName);
+    if (name == columnName) return field.displayName;
+  }
+  return _camel(columnName);
+}
+
+FieldElement? _findBelongsTo(ClassElement target, String currentClassName) {
+  for (final field in target.fields) {
+    if (field.isStatic) continue;
+    if (_annotation(field, 'BelongsTo') == null) continue;
+    if (_typeName(field.type) == currentClassName) return field;
+  }
+  return null;
+}
+
+String _camel(String value) {
+  final parts = value.split('_');
+  if (parts.isEmpty) return value;
+  final buffer = StringBuffer(parts.first);
+  for (final part in parts.skip(1)) {
+    if (part.isEmpty) continue;
+    buffer.write(part[0].toUpperCase());
+    buffer.write(part.substring(1));
+  }
+  return buffer.toString();
 }
 
 (String, String?) _typeInfo(DartType type) {

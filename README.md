@@ -28,12 +28,13 @@ Implemented:
 - `OrmModule.forRoot` and `OrmRequestMiddleware`
 - typed migrations: create/drop table, add/drop/rename column, create/drop index
 - migration runner with history table
-- `migrate up / down / status` helper
+- automatic schema diff and Dart migration generation
+- relation loading with `include` (hasMany / hasOne / belongsTo)
+- PostgreSQL introspection and real integration tests
+- `migrate up / down / status / generate` helper
 
 Not implemented yet:
 
-- automatic schema diff / migration generation
-- relation loading (`include`)
 - projections, aggregates, CTEs, window functions
 - JSON path helpers and full-text search helpers
 - pgvector (intentionally out of scope)
@@ -51,6 +52,27 @@ final created = await Users.insert(
   UserInsert(email: 'alex@example.com', displayName: 'Alex'),
 );
 ```
+
+## Relation loading
+
+```dart
+final users = await Users
+    .where((u) => u.active.eq(true))
+    .include(
+      Users.posts
+          .where((p) => p.published.eq(true))
+          .orderBy((p) => p.createdAt.desc())
+          .limit(3),
+    )
+    .toList();
+
+final post = await Posts
+    .where((p) => p.id.eq(id))
+    .include(Posts.author)
+    .first();
+```
+
+An include adds one batch query per relation, not one query per parent row.
 
 ## Migration example
 
@@ -95,6 +117,8 @@ Future<void> main(List<String> args) async {
 dart run bin/migrate.dart status
 dart run bin/migrate.dart up
 dart run bin/migrate.dart down
+dart run bin/migrate.dart generate --name add_user_bio
+dart run bin/migrate.dart generate --name cleanup --allow-destructive
 ```
 
 ## Development
@@ -120,4 +144,8 @@ cd ../serinus_orm/example
 dart pub get
 dart run build_runner build --force-jit
 dart test
+
+# PostgreSQL integration tests
+ORM_TEST_DATABASE_URL='postgresql://postgres@127.0.0.1:55432/orm_test' \
+  dart test test/postgres_integration_test.dart
 ```

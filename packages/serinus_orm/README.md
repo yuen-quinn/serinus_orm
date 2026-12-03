@@ -21,12 +21,12 @@ Implemented in this first slice:
   `FOR UPDATE SKIP LOCKED`
 - generated `$EntityMeta`, `$EntityFields`, `EntityInsert`, `EntityQuery` and
   static gateway
+- relation loading with `include` (hasMany / hasOne / belongsTo)
+- schema introspection, schema diff and Dart migration generation
 - Serinus `OrmModule.forRoot` and `OrmRequestMiddleware`
 
 Not implemented yet:
 
-- schema diff / `migrate` CLI
-- relation loading (`include`)
 - projection / group by / aggregates / CTE / window functions
 - JSON path helpers and full-text search helpers
 

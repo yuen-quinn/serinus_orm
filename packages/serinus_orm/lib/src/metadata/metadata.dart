@@ -14,6 +14,7 @@ enum ColumnType {
   text,
   boolean,
   timestamptz,
+  timestamp,
   date,
   time,
   uuid,
@@ -107,6 +108,12 @@ final class EntityMeta<T> {
   final List<IndexMeta> indexes;
   final T Function(DbRow row) fromRow;
 
+  /// Rebuilds an entity with loaded relations attached.
+  ///
+  /// Generated metadata supplies this closure. Manual metadata may omit it when
+  /// relation loading is not used.
+  final T Function(T entity, Map<String, Object?> relations)? applyRelations;
+
   EntityMeta({
     required this.type,
     required this.table,
@@ -115,7 +122,20 @@ final class EntityMeta<T> {
     this.schema,
     this.relations = const [],
     this.indexes = const [],
+    this.applyRelations,
   });
+
+  /// Returns a copy of [entity] with the given relation values.
+  T attachRelations(T entity, Map<String, Object?> relations) {
+    final apply = applyRelations;
+    if (apply == null) {
+      throw StateError(
+        'Entity $type does not support relation loading. '
+        'Regenerate its metadata with serinus_orm_codegen.',
+      );
+    }
+    return apply(entity, relations);
+  }
 
   late final Map<String, ColumnMeta> _byName = {
     for (final column in columns) column.name: column,

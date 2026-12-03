@@ -52,7 +52,13 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
     ),
   ],
   relations: const [
-    RelationMeta(kind: RelationKind.hasMany, property: 'posts', target: Post),
+    RelationMeta(
+      kind: RelationKind.hasMany,
+      property: 'posts',
+      target: Post,
+      foreignKey: 'author_id',
+      localKey: 'id',
+    ),
   ],
   indexes: const [
     IndexMeta(columns: ['email'], unique: true, method: IndexMethod.btree),
@@ -65,6 +71,16 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
     createdAt: row.getDateTime('created_at'),
     updatedAt: row.getDateTime('updated_at'),
     version: row.getInt('version'),
+  ),
+  applyRelations: (entity, relations) => User(
+    id: entity.id,
+    email: entity.email,
+    displayName: entity.displayName,
+    role: entity.role,
+    createdAt: entity.createdAt,
+    updatedAt: entity.updatedAt,
+    version: entity.version,
+    posts: (relations['posts'] as List<Post>?) ?? entity.posts,
   ),
 );
 
@@ -123,6 +139,9 @@ final class UserQuery {
 
   UserQuery withDeleted() => UserQuery(_query.withDeleted());
 
+  UserQuery include<R, F>(RelationRef<User, R, F> relation) =>
+      UserQuery(_query.include(relation));
+
   UserQuery forUpdate({bool skipLocked = false}) =>
       UserQuery(_query.forUpdate(skipLocked: skipLocked));
 
@@ -146,6 +165,18 @@ final class Users {
   const Users._();
 
   static final EntityRepository<User> _repository = EntityRepository($UserMeta);
+
+  static final RelationRef<User, Post, $PostFields> posts = RelationRef(
+    parent: $UserMeta,
+    target: $PostMeta,
+    fields: $postFields,
+    kind: RelationKind.hasMany,
+    property: 'posts',
+    localKey: 'id',
+    foreignKey: 'author_id',
+    localValue: (entity) => entity.id,
+    targetValue: (entity) => entity.authorId,
+  );
 
   static UserQuery query() =>
       UserQuery(EntityQuery<User>(OrmContext.session, $UserMeta));
@@ -208,6 +239,7 @@ final EntityMeta<Post> $PostMeta = EntityMeta<Post>(
       property: 'author',
       target: User,
       foreignKey: 'author_id',
+      localKey: 'id',
     ),
   ],
   fromRow: (row) => Post(
@@ -217,6 +249,15 @@ final EntityMeta<Post> $PostMeta = EntityMeta<Post>(
     body: row.getStringOrNull('body'),
     published: row.getBool('published'),
     createdAt: row.getDateTime('created_at'),
+  ),
+  applyRelations: (entity, relations) => Post(
+    id: entity.id,
+    authorId: entity.authorId,
+    title: entity.title,
+    body: entity.body,
+    published: entity.published,
+    createdAt: entity.createdAt,
+    author: (relations['author'] as User?) ?? entity.author,
   ),
 );
 
@@ -276,6 +317,9 @@ final class PostQuery {
 
   PostQuery withDeleted() => PostQuery(_query.withDeleted());
 
+  PostQuery include<R, F>(RelationRef<Post, R, F> relation) =>
+      PostQuery(_query.include(relation));
+
   PostQuery forUpdate({bool skipLocked = false}) =>
       PostQuery(_query.forUpdate(skipLocked: skipLocked));
 
@@ -299,6 +343,18 @@ final class Posts {
   const Posts._();
 
   static final EntityRepository<Post> _repository = EntityRepository($PostMeta);
+
+  static final RelationRef<Post, User, $UserFields> author = RelationRef(
+    parent: $PostMeta,
+    target: $UserMeta,
+    fields: $userFields,
+    kind: RelationKind.belongsTo,
+    property: 'author',
+    localKey: 'id',
+    foreignKey: 'author_id',
+    localValue: (entity) => entity.authorId,
+    targetValue: (entity) => entity.id,
+  );
 
   static PostQuery query() =>
       PostQuery(EntityQuery<Post>(OrmContext.session, $PostMeta));
