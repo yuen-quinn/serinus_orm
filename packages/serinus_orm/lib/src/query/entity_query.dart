@@ -246,7 +246,8 @@ final class EntityQuery<T> {
     final sets = <String>[];
 
     for (final entry in prepared.entries) {
-      sets.add('${quoteColumn(entry.key)} = ${builder.bind(entry.value)}');
+      final value = encodeColumnValue(meta.column(entry.key), entry.value);
+      sets.add('${quoteColumn(entry.key)} = ${builder.bind(value)}');
     }
 
     final versionColumns = meta.columns

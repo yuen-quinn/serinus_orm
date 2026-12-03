@@ -67,6 +67,14 @@ final class Column {
   const Column({this.name, this.length, this.unique = false, this.defaultValue});
 }
 
+/// Marks a `List` or `Map` field as `jsonb`.
+///
+/// Without this annotation a `List<T>` maps to a PostgreSQL array. Use
+/// `@Jsonb()` when the column stores a JSON array such as package topics.
+final class Jsonb {
+  const Jsonb();
+}
+
 /// Marks a field that is filled with the current time on insert.
 final class CreatedAt {
   const CreatedAt();

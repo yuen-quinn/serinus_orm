@@ -497,6 +497,12 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
             ? "row.getDateTimeOrNull('$name')"
             : "row.getDateTime('$name')";
       case 'jsonb':
+        final isList = column.dartType.startsWith('List');
+        if (isList) {
+          final element = column.elementDartType ?? 'Object?';
+          final base = "row.getListOrNull('$name')";
+          return nullable ? '$base?.cast<$element>()' : '$base!.cast<$element>()';
+        }
         return nullable
             ? "row.getMapOrNull('$name')"
             : "row.getMapOrNull('$name')!";
@@ -587,6 +593,7 @@ final class _EntityContext {
       final updatedAt = _annotation(field, 'UpdatedAt');
       final version = _annotation(field, 'Version');
       final softDelete = _annotation(field, 'SoftDelete');
+      final jsonb = _annotation(field, 'Jsonb');
 
       columns.add(
         _ColumnSpec.from(
@@ -599,6 +606,7 @@ final class _EntityContext {
           updatedAt: updatedAt,
           version: version,
           softDelete: softDelete,
+          jsonb: jsonb,
         ),
       );
     }
@@ -781,6 +789,7 @@ final class _ColumnSpec {
     required DartObject? updatedAt,
     required DartObject? version,
     required DartObject? softDelete,
+    DartObject? jsonb,
   }) {
     final columnReader = column == null ? null : ConstantReader(column);
     final idReader = id == null ? null : ConstantReader(id);
@@ -821,6 +830,10 @@ final class _ColumnSpec {
       final info = _typeInfo(field.type);
       type = info.$1;
       enumName = info.$2;
+    }
+
+    if (jsonb != null && type == 'array') {
+      type = 'jsonb';
     }
 
     return _ColumnSpec(

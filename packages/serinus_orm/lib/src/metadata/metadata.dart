@@ -1,6 +1,8 @@
 /// Runtime metadata emitted by the code generator.
 library;
 
+import 'dart:convert';
+
 import '../annotations/annotations.dart';
 import '../id/id_generator.dart';
 import '../runtime/orm_session.dart' show DbRow;
@@ -229,4 +231,15 @@ final class EntityMeta<T> {
 /// Implemented by generated insert DTOs.
 abstract interface class InsertValues {
   Map<String, Object?> toColumnValues();
+}
+
+/// Encodes a Dart value for its PostgreSQL column.
+///
+/// The `postgres` driver infers `List` as an array, so JSONB arrays and maps
+/// must be sent as JSON text and let PostgreSQL cast them to `jsonb`.
+Object? encodeColumnValue(ColumnMeta column, Object? value) {
+  if (column.type == ColumnType.jsonb && (value is List || value is Map)) {
+    return jsonEncode(value);
+  }
+  return value;
 }

@@ -24,6 +24,7 @@ final class EntityRepository<T> {
       session.ids,
     );
     _validateInsert(row);
+    _encodeRow(row);
 
     final builder = SqlBuilder();
     final columns = row.keys.toList(growable: false);
@@ -74,6 +75,7 @@ final class EntityRepository<T> {
       session.ids,
     );
     _validateInsert(row);
+    _encodeRow(row);
 
     final columns = row.keys.toList(growable: false);
     final conflicts = conflictColumns.map(_columnName).toSet();
@@ -116,6 +118,15 @@ final class EntityRepository<T> {
     return meta.fromRow(result.rows.first);
   }
 
+  void _encodeRow(Map<String, Object?> row) {
+    for (final entry in row.entries.toList(growable: false)) {
+      row[entry.key] = encodeColumnValue(
+        meta.column(entry.key),
+        entry.value,
+      );
+    }
+  }
+
   String _columnName(String name) {
     final byName = meta.columnByName(name);
     if (byName != null) return byName.name;
@@ -150,6 +161,7 @@ final class EntityRepository<T> {
         }
       }
       _validateInsert(row);
+      _encodeRow(row);
     }
 
     final builder = SqlBuilder();

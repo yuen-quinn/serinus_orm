@@ -9,6 +9,10 @@ abstract class Predicate {
 
   Predicate operator |(Predicate other) => _OrPredicate(this, other);
 
+  Predicate and(Predicate other) => this & other;
+
+  Predicate or(Predicate other) => this | other;
+
   Predicate not() => _NotPredicate(this);
 
   String compile(SqlBuilder builder);
