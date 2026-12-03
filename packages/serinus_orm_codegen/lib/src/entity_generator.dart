@@ -366,6 +366,21 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
+      '  static Future<$className?> upsert(\n'
+      '    $insertName values, {\n'
+      '    required List<String> conflictColumns,\n'
+      '    List<String> updateColumns = const [],\n'
+      '    bool updateAll = false,\n'
+      '  }) =>\n'
+      '      _repository.upsert(\n'
+      '        values,\n'
+      '        conflictColumns: conflictColumns,\n'
+      '        updateColumns: updateColumns,\n'
+      '        updateAll: updateAll,\n'
+      '      );',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  static ProjectedQuery<$className, $fieldsClass> select(\n'
       '          List<Selection> Function($fieldsClass) selections) =>\n'
       '      query().select(selections);',

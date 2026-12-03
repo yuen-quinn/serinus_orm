@@ -210,6 +210,18 @@ final class Users {
   static Future<List<User>> insertMany(List<UserInsert> values) =>
       _repository.insertMany(values);
 
+  static Future<User?> upsert(
+    UserInsert values, {
+    required List<String> conflictColumns,
+    List<String> updateColumns = const [],
+    bool updateAll = false,
+  }) => _repository.upsert(
+    values,
+    conflictColumns: conflictColumns,
+    updateColumns: updateColumns,
+    updateAll: updateAll,
+  );
+
   static ProjectedQuery<User, $UserFields> select(
     List<Selection> Function($UserFields) selections,
   ) => query().select(selections);
@@ -420,6 +432,18 @@ final class Posts {
 
   static Future<List<Post>> insertMany(List<PostInsert> values) =>
       _repository.insertMany(values);
+
+  static Future<Post?> upsert(
+    PostInsert values, {
+    required List<String> conflictColumns,
+    List<String> updateColumns = const [],
+    bool updateAll = false,
+  }) => _repository.upsert(
+    values,
+    conflictColumns: conflictColumns,
+    updateColumns: updateColumns,
+    updateAll: updateAll,
+  );
 
   static ProjectedQuery<Post, $PostFields> select(
     List<Selection> Function($PostFields) selections,
