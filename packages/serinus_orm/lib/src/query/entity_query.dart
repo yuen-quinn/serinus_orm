@@ -4,6 +4,7 @@ import '../runtime/orm_session.dart';
 import 'field.dart';
 import 'predicate.dart';
 import 'relation.dart';
+import 'selection.dart';
 import 'sql_builder.dart';
 
 /// A lazy query over one entity table.
@@ -114,6 +115,13 @@ final class EntityQuery<T> {
     }
     return current;
   }
+
+  /// Starts a projected query over this entity.
+  ProjectedQuery<T, F> project<F>(
+    F fields,
+    List<Selection> Function(F fields) selections,
+  ) =>
+      ProjectedQuery<T, F>(this, fields, selections(fields));
 
   Future<T> first() async {
     final value = await firstOrNull();
@@ -257,4 +265,154 @@ final class EntityQuery<T> {
   }
 
   String _table() => quoteTable(meta.table, schema: meta.schema);
+}
+
+
+/// A query that returns selected columns and aggregates.
+final class ProjectedQuery<T, F> {
+  ProjectedQuery(
+    this._source,
+    this.fields,
+    this._selections, {
+    List<ColumnMeta> groupBy = const [],
+    List<Predicate> having = const [],
+    List<SelectionOrder> orderBy = const [],
+    int? limit,
+    int? offset,
+  })  : _groupBy = groupBy,
+        _having = having,
+        _orderBy = orderBy,
+        _limit = limit,
+        _offset = offset;
+
+  final EntityQuery<T> _source;
+  final F fields;
+  final List<Selection> _selections;
+  final List<ColumnMeta> _groupBy;
+  final List<Predicate> _having;
+  final List<SelectionOrder> _orderBy;
+  final int? _limit;
+  final int? _offset;
+
+  ProjectedQuery<T, F> groupBy(
+    List<Field<Object?>> Function(F fields) group,
+  ) {
+    return _copyWith(
+      groupBy: [
+        ..._groupBy,
+        ...group(fields).map((field) => field.column),
+      ],
+    );
+  }
+
+  ProjectedQuery<T, F> having(Predicate Function(F fields) predicate) {
+    return _copyWith(having: [..._having, predicate(fields)]);
+  }
+
+  ProjectedQuery<T, F> orderBy(SelectionOrder Function(F fields) order) {
+    return _copyWith(orderBy: [..._orderBy, order(fields)]);
+  }
+
+  ProjectedQuery<T, F> limit(int count) => _copyWith(limit: count);
+
+  ProjectedQuery<T, F> offset(int count) => _copyWith(offset: count);
+
+  Future<List<DbRow>> toList() async {
+    final builder = SqlBuilder();
+    final sql = _sql(builder);
+    final result = await _source.session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    return result.rows;
+  }
+
+  Future<DbRow?> firstOrNull() async {
+    final builder = SqlBuilder();
+    final sql = _sql(builder, limitOverride: 1);
+    final result = await _source.session.execute(
+      sql,
+      parameters: builder.parameters,
+    );
+    if (result.rows.isEmpty) return null;
+    return result.rows.first;
+  }
+
+  ProjectedQuery<T, F> _copyWith({
+    List<ColumnMeta>? groupBy,
+    List<Predicate>? having,
+    List<SelectionOrder>? orderBy,
+    int? limit,
+    int? offset,
+  }) {
+    return ProjectedQuery<T, F>(
+      _source,
+      fields,
+      _selections,
+      groupBy: groupBy ?? _groupBy,
+      having: having ?? _having,
+      orderBy: orderBy ?? _orderBy,
+      limit: limit ?? _limit,
+      offset: offset ?? _offset,
+    );
+  }
+
+  String _sql(SqlBuilder builder, {int? limitOverride}) {
+    if (_selections.isEmpty) {
+      throw ArgumentError.value(
+        _selections,
+        'selections',
+        'At least one selection is required',
+      );
+    }
+    if (_source._forUpdate &&
+        (_groupBy.isNotEmpty ||
+            _selections.any((selection) => selection is AggregateSelection))) {
+      throw UnsupportedError(
+        'FOR UPDATE cannot be combined with aggregates or GROUP BY',
+      );
+    }
+
+    final buffer = StringBuffer('SELECT ')
+      ..write(
+        _selections.map((selection) => selection.compile(builder)).join(', '),
+      )
+      ..write(' FROM ${_source._table()}');
+
+    final where = _source._compileWhere(builder);
+    if (where != null) buffer.write(' WHERE $where');
+
+    if (_groupBy.isNotEmpty) {
+      buffer.write(
+        ' GROUP BY '
+        '${_groupBy.map((column) => quoteColumn(column.name)).join(', ')}',
+      );
+    }
+
+    if (_having.isNotEmpty) {
+      buffer.write(
+        ' HAVING ${_having.map((predicate) => predicate.compile(builder)).join(' AND ')}',
+      );
+    }
+
+    final orders = [
+      ..._source._orderBy.map((order) => order.compile()),
+      ..._orderBy.map((order) => order.compile()),
+    ];
+    if (orders.isNotEmpty) {
+      buffer.write(' ORDER BY ${orders.join(', ')}');
+    }
+
+    final limit = limitOverride ?? _limit ?? _source._limit;
+    if (limit != null) buffer.write(' LIMIT $limit');
+    final offset = _offset ?? _source._offset;
+    if (offset != null) buffer.write(' OFFSET $offset');
+
+    if (_source._forUpdate) {
+      buffer.write(' FOR UPDATE');
+      if (_source._skipLocked) buffer.write(' SKIP LOCKED');
+    }
+
+    return buffer.toString();
+  }
 }

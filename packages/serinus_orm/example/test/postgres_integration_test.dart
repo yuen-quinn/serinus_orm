@@ -123,6 +123,38 @@ void main() {
     expect(post.author?.email, email);
   });
 
+  test('projection aggregates and window functions', () async {
+    final groups = await Users
+        .select((u) => [
+              u.role.named('role'),
+              u.id.count(name: 'total'),
+            ])
+        .groupBy((u) => [u.role])
+        .having((u) => u.id.count().gt(0))
+        .toList();
+
+    expect(groups, isNotEmpty);
+    expect(
+      groups.fold<int>(0, (sum, row) => sum + row.getInt('total')),
+      greaterThan(0),
+    );
+
+    final ranked = await Users
+        .select((u) => [
+              u.id.named('id'),
+              rowNumber()
+                  .over(orderBy: [u.createdAt.asc()])
+                  .named('rn'),
+            ])
+        .toList();
+
+    expect(ranked, isNotEmpty);
+    expect(
+      ranked.map((row) => row.getInt('rn')).toSet().length,
+      ranked.length,
+    );
+  });
+
   test('transaction rollback removes inserts', () async {
     final email = 'rollback-${DateTime.now().microsecondsSinceEpoch}@x.dev';
 

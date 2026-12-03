@@ -1,5 +1,7 @@
 import '../metadata/metadata.dart';
 import 'predicate.dart';
+import 'json.dart';
+import 'selection.dart';
 
 /// A typed entity column used to build predicates and assignments.
 final class Field<T> {
@@ -51,6 +53,38 @@ final class Field<T> {
   Assignment set(T value) => Assignment(column, _encode(value));
 
   Assignment setNow() => Assignment(column, DateTime.now().toUtc());
+
+  /// Projects this column under [name].
+  Selection named(String name) => ColumnSelection(column, name);
+
+  /// Starts a typed `jsonb` path at [key].
+  JsonPath jsonAt(String key) => JsonPath(column, [key]);
+
+  /// Starts a typed `jsonb` path.
+  JsonPath jsonPath(List<String> segments) =>
+      JsonPath(column, List.unmodifiable(segments));
+
+  AggregateSelection count({String? name}) =>
+      AggregateSelection(column, AggregateFunction.count, alias: name ?? 'count_${column.name}');
+
+  AggregateSelection countDistinct({String? name}) => AggregateSelection(
+        column,
+        AggregateFunction.count,
+        alias: name ?? 'count_distinct_${column.name}',
+        distinct: true,
+      );
+
+  AggregateSelection sum({String? name}) =>
+      AggregateSelection(column, AggregateFunction.sum, alias: name ?? 'sum_${column.name}');
+
+  AggregateSelection avg({String? name}) =>
+      AggregateSelection(column, AggregateFunction.avg, alias: name ?? 'avg_${column.name}');
+
+  AggregateSelection min({String? name}) =>
+      AggregateSelection(column, AggregateFunction.min, alias: name ?? 'min_${column.name}');
+
+  AggregateSelection max({String? name}) =>
+      AggregateSelection(column, AggregateFunction.max, alias: name ?? 'max_${column.name}');
 
   static Object? _encode(Object? value) => value is Enum ? value.name : value;
 }

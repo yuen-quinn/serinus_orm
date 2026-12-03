@@ -30,13 +30,15 @@ Implemented:
 - migration runner with history table
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo)
+- projections, aggregates, GROUP BY / HAVING, window functions
+- typed JSONB path predicates and projections
 - PostgreSQL introspection and real integration tests
 - `migrate up / down / status / generate` helper
 
 Not implemented yet:
 
-- projections, aggregates, CTEs, window functions
-- JSON path helpers and full-text search helpers
+- CTEs and typed subqueries
+- full-text search helpers
 - pgvector (intentionally out of scope)
 
 ## Query example
@@ -73,6 +75,43 @@ final post = await Posts
 ```
 
 An include adds one batch query per relation, not one query per parent row.
+
+## Projections and aggregates
+
+```dart
+final rows = await Users
+    .where((u) => u.active.eq(true))
+    .select((u) => [
+      u.role.named('role'),
+      u.id.count(name: 'total'),
+      u.createdAt.max(name: 'latest'),
+      rowNumber()
+          .over(partitionBy: [u.role], orderBy: [u.createdAt.desc()])
+          .named('rank'),
+    ])
+    .groupBy((u) => [u.role])
+    .having((u) => u.id.count().gt(1))
+    .orderBy((u) => u.id.count(name: 'total').desc())
+    .toList();
+
+final total = rows.first.getInt('total');
+```
+
+## JSONB paths
+
+```dart
+await Users.where(
+  (u) => u.settings.jsonAt('theme').eq('dark'),
+);
+
+await Users.where(
+  (u) => u.settings.jsonAt('profile').at('name').eq('Alex'),
+);
+
+await Users.select((u) => [
+  u.settings.jsonAt('theme').named('theme'),
+]);
+```
 
 ## Migration example
 

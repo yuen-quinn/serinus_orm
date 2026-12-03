@@ -22,13 +22,15 @@ Implemented in this first slice:
 - generated `$EntityMeta`, `$EntityFields`, `EntityInsert`, `EntityQuery` and
   static gateway
 - relation loading with `include` (hasMany / hasOne / belongsTo)
+- projections, aggregates, GROUP BY / HAVING, window functions
+- typed JSONB path predicates and projections
 - schema introspection, schema diff and Dart migration generation
 - Serinus `OrmModule.forRoot` and `OrmRequestMiddleware`
 
 Not implemented yet:
 
-- projection / group by / aggregates / CTE / window functions
-- JSON path helpers and full-text search helpers
+- CTEs and typed subqueries
+- full-text search helpers
 
 ## Usage
 

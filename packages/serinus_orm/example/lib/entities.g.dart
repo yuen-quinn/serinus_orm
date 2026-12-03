@@ -142,6 +142,10 @@ final class UserQuery {
   UserQuery include<R, F>(RelationRef<User, R, F> relation) =>
       UserQuery(_query.include(relation));
 
+  ProjectedQuery<User, $UserFields> select(
+    List<Selection> Function($UserFields) selections,
+  ) => _query.project($userFields, selections);
+
   UserQuery forUpdate({bool skipLocked = false}) =>
       UserQuery(_query.forUpdate(skipLocked: skipLocked));
 
@@ -190,6 +194,10 @@ final class Users {
 
   static Future<List<User>> insertMany(List<UserInsert> values) =>
       _repository.insertMany(values);
+
+  static ProjectedQuery<User, $UserFields> select(
+    List<Selection> Function($UserFields) selections,
+  ) => query().select(selections);
 
   static Future<int> count() => query().count();
 
@@ -320,6 +328,10 @@ final class PostQuery {
   PostQuery include<R, F>(RelationRef<Post, R, F> relation) =>
       PostQuery(_query.include(relation));
 
+  ProjectedQuery<Post, $PostFields> select(
+    List<Selection> Function($PostFields) selections,
+  ) => _query.project($postFields, selections);
+
   PostQuery forUpdate({bool skipLocked = false}) =>
       PostQuery(_query.forUpdate(skipLocked: skipLocked));
 
@@ -368,6 +380,10 @@ final class Posts {
 
   static Future<List<Post>> insertMany(List<PostInsert> values) =>
       _repository.insertMany(values);
+
+  static ProjectedQuery<Post, $PostFields> select(
+    List<Selection> Function($PostFields) selections,
+  ) => query().select(selections);
 
   static Future<int> count() => query().count();
 

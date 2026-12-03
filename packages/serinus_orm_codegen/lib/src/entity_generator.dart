@@ -242,6 +242,12 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
+      '  ProjectedQuery<$className, $fieldsClass> select(\n'
+      '          List<Selection> Function($fieldsClass) selections) =>\n'
+      '      _query.project($fieldsInstance, selections);',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  $queryName forUpdate({bool skipLocked = false}) =>\n'
       '      $queryName(_query.forUpdate(skipLocked: skipLocked));',
     );
@@ -334,6 +340,12 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln(
       '  static Future<List<$className>> insertMany('
       'List<$insertName> values) => _repository.insertMany(values);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static ProjectedQuery<$className, $fieldsClass> select(\n'
+      '          List<Selection> Function($fieldsClass) selections) =>\n'
+      '      query().select(selections);',
     );
     buffer.writeln();
     buffer.writeln('  static Future<int> count() => query().count();');
