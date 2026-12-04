@@ -56,6 +56,20 @@ final class Field<T> {
 
   Assignment set(T value) => Assignment(column, _encode(value));
 
+  /// Sets the column from a typed expression, for example `attempts + 1`.
+  Assignment setExpression(Expression<T> value) =>
+      Assignment.expression(column, value);
+
+  /// Adds [delta] to a numeric column in one statement.
+  Assignment increment(num delta) => Assignment.expression(
+        column,
+        BinaryExpression<Object?>(
+          ColumnExpression<Object?>(column),
+          BinaryOperator.add,
+          ValueExpression<Object?>(delta),
+        ),
+      );
+
   Assignment setNow() => Assignment(column, DateTime.now().toUtc());
 
   /// Projects this column under [name].
@@ -95,10 +109,15 @@ final class Field<T> {
 
 /// A `SET column = value` assignment.
 final class Assignment {
-  const Assignment(this.column, this.value);
+  const Assignment(this.column, this.value) : expression = null;
+
+  /// A `SET column = expression` assignment.
+  const Assignment.expression(this.column, Expression<Object?> this.expression)
+      : value = null;
 
   final ColumnMeta column;
   final Object? value;
+  final Expression<Object?>? expression;
 }
 
 /// One `ORDER BY` term.
