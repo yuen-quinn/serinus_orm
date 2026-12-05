@@ -52,7 +52,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
 
     buffer.writeln('// GENERATED CODE - DO NOT MODIFY BY HAND.');
     buffer.writeln();
-    buffer.writeln('final EntityMeta<$className> $metaName = EntityMeta<$className>(');
+    buffer.writeln(
+      'final EntityMeta<$className> $metaName = EntityMeta<$className>(',
+    );
     buffer.writeln('  type: $className,');
     buffer.writeln("  table: '${_escape(context.table)}',");
     if (context.schema != null) {
@@ -79,9 +81,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     }
     buffer.writeln('  fromRow: (row) => $className(');
     for (final column in context.columns) {
-      buffer.writeln(
-        '    ${column.property}: ${_readExpression(column)},',
-      );
+      buffer.writeln('    ${column.property}: ${_readExpression(column)},');
     }
     buffer.writeln('  ),');
     buffer.writeln('  applyRelations: (entity, relations) => $className(');
@@ -102,8 +102,10 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln(');');
     buffer.writeln();
 
-    buffer.writeln('final $fieldsClass $fieldsInstance = '
-        '$fieldsClass($metaName);');
+    buffer.writeln(
+      'final $fieldsClass $fieldsInstance = '
+      '$fieldsClass($metaName);',
+    );
     buffer.writeln();
     buffer.writeln('final class $fieldsClass {');
     buffer.writeln('  $fieldsClass(EntityMeta<$className> meta)');
@@ -149,14 +151,16 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     _EntityContext context,
     String insertName,
   ) {
-    final insertable = context.columns.where((column) {
-      final generatedPrimaryKey =
-          column.primaryKey && column.idStrategy != 'assigned';
-      return !generatedPrimaryKey &&
-          !column.createdAt &&
-          !column.updatedAt &&
-          !column.version;
-    }).toList(growable: false);
+    final insertable = context.columns
+        .where((column) {
+          final generatedPrimaryKey =
+              column.primaryKey && column.idStrategy != 'assigned';
+          return !generatedPrimaryKey &&
+              !column.createdAt &&
+              !column.updatedAt &&
+              !column.version;
+        })
+        .toList(growable: false);
 
     buffer.writeln('final class $insertName implements InsertValues {');
     if (insertable.isEmpty) {
@@ -223,9 +227,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln(
       '  $queryName orderBy(OrderBy Function($fieldsClass) order) =>',
     );
-    buffer.writeln(
-      '      $queryName(_query.orderBy(order($fieldsInstance)));',
-    );
+    buffer.writeln('      $queryName(_query.orderBy(order($fieldsInstance)));');
     buffer.writeln();
     buffer.writeln(
       '  $queryName limit(int count) => $queryName(_query.limit(count));',
@@ -275,9 +277,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '      );',
     );
     buffer.writeln();
-    buffer.writeln(
-      '  Future<List<$className>> toList() => _query.toList();',
-    );
+    buffer.writeln('  Future<List<$className>> toList() => _query.toList();');
     buffer.writeln();
     buffer.writeln(
       '  Future<$className?> firstOrNull() => _query.firstOrNull();',
@@ -437,6 +437,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     if (column.defaultValue != null) {
       args.add('defaultValue: ${_literal(column.defaultValue!)}');
     }
+    if (column.vectorDimensions != null) {
+      args.add('vectorDimensions: ${column.vectorDimensions}');
+    }
     return 'ColumnMeta(${args.join(', ')})';
   }
 
@@ -452,8 +455,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
   }
 
   String _indexMeta(_IndexSpec index) {
-    final columnList =
-        index.columns.map((c) => "'${_escape(c)}'").join(', ');
+    final columnList = index.columns.map((c) => "'${_escape(c)}'").join(', ');
     final args = <String>[
       'columns: [$columnList]',
       if (index.unique) 'unique: true',
@@ -464,6 +466,12 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     }
     if (index.opclass != null) {
       args.add('opclass: IndexOpclass.${index.opclass}');
+    }
+    if (index.options.isNotEmpty) {
+      final entries = index.options.entries
+          .map((entry) => "'${_escape(entry.key)}': '${_escape(entry.value)}'")
+          .join(', ');
+      args.add('options: const {$entries}');
     }
     return 'IndexMeta(${args.join(', ')})';
   }
@@ -479,17 +487,13 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
               ? "row.getIntOrNull('$name') == null ? null : BigInt.from(row.getInt('$name'))"
               : "BigInt.from(row.getInt('$name'))";
         }
-        return nullable
-            ? "row.getIntOrNull('$name')"
-            : "row.getInt('$name')";
+        return nullable ? "row.getIntOrNull('$name')" : "row.getInt('$name')";
       case 'doublePrecision':
         return nullable
             ? "row.getDoubleOrNull('$name')"
             : "row.getDouble('$name')";
       case 'boolean':
-        return nullable
-            ? "row.getBoolOrNull('$name')"
-            : "row.getBool('$name')";
+        return nullable ? "row.getBoolOrNull('$name')" : "row.getBool('$name')";
       case 'timestamptz':
       case 'date':
       case 'time':
@@ -501,7 +505,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
         if (isList) {
           final element = column.elementDartType ?? 'Object?';
           final base = "row.getListOrNull('$name')";
-          return nullable ? '$base?.cast<$element>()' : '$base!.cast<$element>()';
+          return nullable
+              ? '$base?.cast<$element>()'
+              : '$base!.cast<$element>()';
         }
         return nullable
             ? "row.getMapOrNull('$name')"
@@ -515,6 +521,10 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
         return nullable
             ? "row.getListOrNull('$name')?.cast<$elementType>()"
             : "row.getListOrNull('$name')!.cast<$elementType>()";
+      case 'vector':
+        return nullable
+            ? "parseVector(row['$name'])"
+            : "parseVector(row['$name'])!";
       case 'text':
       case 'uuid':
         if (column.enumName != null) {
@@ -560,8 +570,8 @@ final class _EntityContext {
     final className = clazz.displayName;
     final table = annotation.peek('name')?.stringValue ?? _snake(className);
     final schema = annotation.peek('schema')?.stringValue;
-    final gateway = annotation.peek('gateway')?.stringValue ??
-        _pluralize(className);
+    final gateway =
+        annotation.peek('gateway')?.stringValue ?? _pluralize(className);
 
     final columns = <_ColumnSpec>[];
     final relations = <_RelationSpec>[];
@@ -596,6 +606,7 @@ final class _EntityContext {
       final jsonb = _annotation(field, 'Jsonb');
       final uuid = _annotation(field, 'Uuid');
       final date = _annotation(field, 'Date');
+      final vector = _annotation(field, 'Vector');
 
       columns.add(
         _ColumnSpec.from(
@@ -611,6 +622,7 @@ final class _EntityContext {
           jsonb: jsonb,
           uuid: uuid,
           date: date,
+          vector: vector,
         ),
       );
     }
@@ -635,6 +647,15 @@ final class _EntityContext {
       if (value?.type?.getDisplayString() != 'Index') continue;
       final reader = ConstantReader(value);
       final columnsReader = reader.peek('columns')?.listValue ?? const [];
+      final optionsReader = reader.peek('options');
+      final options = <String, String>{};
+      if (optionsReader != null && optionsReader.isMap) {
+        for (final entry in optionsReader.mapValue.entries) {
+          options[ConstantReader(entry.key).stringValue] = ConstantReader(
+            entry.value,
+          ).stringValue;
+        }
+      }
       indexes.add(
         _IndexSpec(
           columns: columnsReader
@@ -645,6 +666,7 @@ final class _EntityContext {
           unique: reader.peek('unique')?.boolValue ?? false,
           method: _enumName(reader.peek('method'), 'btree'),
           opclass: _optionalEnumName(reader.peek('opclass')),
+          options: options,
         ),
       );
     }
@@ -671,15 +693,15 @@ final class _EntityContext {
     final kind = hasMany != null
         ? 'hasMany'
         : hasOne != null
-            ? 'hasOne'
-            : 'belongsTo';
+        ? 'hasOne'
+        : 'belongsTo';
     final reader = ConstantReader(annotation);
 
     final targetType = hasMany != null
         ? (field.type is InterfaceType &&
-                (field.type as InterfaceType).typeArguments.isNotEmpty
-            ? (field.type as InterfaceType).typeArguments.first
-            : field.type)
+                  (field.type as InterfaceType).typeArguments.isNotEmpty
+              ? (field.type as InterfaceType).typeArguments.first
+              : field.type)
         : field.type;
     final targetClass = _classOf(targetType);
     if (targetClass == null) {
@@ -699,9 +721,11 @@ final class _EntityContext {
     late final String targetValueProperty;
 
     if (kind == 'belongsTo') {
-      foreignKey = reader.peek('foreignKey')?.stringValue ??
+      foreignKey =
+          reader.peek('foreignKey')?.stringValue ??
           '${_snake(field.displayName)}_id';
-      localKey = reader.peek('localKey')?.stringValue ??
+      localKey =
+          reader.peek('localKey')?.stringValue ??
           _columnName(targetClass, targetPk.displayName, field);
       parentValueProperty = _columnProperty(currentClass, foreignKey);
       targetValueProperty = targetPk.displayName;
@@ -710,18 +734,17 @@ final class _EntityContext {
       String? inferredForeignKey;
       if (inverse != null) {
         final inverseAnnotation = _annotation(inverse, 'BelongsTo');
-        inferredForeignKey =
-            inverseAnnotation == null
-                ? null
-                : ConstantReader(inverseAnnotation)
-                    .peek('foreignKey')
-                    ?.stringValue;
+        inferredForeignKey = inverseAnnotation == null
+            ? null
+            : ConstantReader(inverseAnnotation).peek('foreignKey')?.stringValue;
         inferredForeignKey ??= '${_snake(inverse.displayName)}_id';
       }
-      foreignKey = reader.peek('foreignKey')?.stringValue ??
+      foreignKey =
+          reader.peek('foreignKey')?.stringValue ??
           inferredForeignKey ??
           '${_snake(currentClass.displayName)}_id';
-      localKey = reader.peek('localKey')?.stringValue ??
+      localKey =
+          reader.peek('localKey')?.stringValue ??
           _columnName(currentClass, currentPk.displayName, field);
       parentValueProperty = currentPk.displayName;
       targetValueProperty = _columnProperty(targetClass, foreignKey);
@@ -741,7 +764,6 @@ final class _EntityContext {
       isList: kind == 'hasMany',
     );
   }
-
 }
 
 final class _ColumnSpec {
@@ -763,6 +785,7 @@ final class _ColumnSpec {
     required this.enumName,
     required this.elementType,
     required this.elementDartType,
+    this.vectorDimensions,
   });
 
   final String property;
@@ -782,6 +805,7 @@ final class _ColumnSpec {
   final String? enumName;
   final String? elementType;
   final String? elementDartType;
+  final int? vectorDimensions;
 
   static _ColumnSpec from(
     FieldElement field, {
@@ -796,23 +820,22 @@ final class _ColumnSpec {
     DartObject? jsonb,
     DartObject? uuid,
     DartObject? date,
+    DartObject? vector,
   }) {
     final columnReader = column == null ? null : ConstantReader(column);
     final idReader = id == null ? null : ConstantReader(id);
     final dartType = field.type.getDisplayString();
-    final nullable =
-        field.type.nullabilitySuffix == NullabilitySuffix.question;
+    final nullable = field.type.nullabilitySuffix == NullabilitySuffix.question;
 
     final property = field.displayName;
-    final name =
-        columnReader?.peek('name')?.stringValue ?? _snake(property);
+    final name = columnReader?.peek('name')?.stringValue ?? _snake(property);
 
     final isPrimary = id != null || snowflake != null;
     final strategy = snowflake != null
         ? 'snowflake'
         : id == null
-            ? null
-            : _enumName(idReader?.peek('strategy'), 'autoIncrement');
+        ? null
+        : _enumName(idReader?.peek('strategy'), 'autoIncrement');
 
     String type;
     String? enumName;
@@ -847,6 +870,17 @@ final class _ColumnSpec {
     if (date != null) {
       type = 'date';
     }
+    int? vectorDimensions;
+    if (vector != null) {
+      if (!_isList(field.type)) {
+        throw InvalidGenerationSourceError(
+          '@Vector requires a List<double> field (${field.displayName}).',
+          element: field,
+        );
+      }
+      type = 'vector';
+      vectorDimensions = ConstantReader(vector).peek('dimensions')?.intValue;
+    }
 
     return _ColumnSpec(
       property: property,
@@ -866,6 +900,7 @@ final class _ColumnSpec {
       enumName: enumName,
       elementType: elementType,
       elementDartType: elementDartType,
+      vectorDimensions: vectorDimensions,
     );
   }
 }
@@ -905,6 +940,7 @@ final class _IndexSpec {
     this.name,
     this.unique = false,
     this.opclass,
+    this.options = const {},
   });
 
   final List<String> columns;
@@ -912,6 +948,7 @@ final class _IndexSpec {
   final bool unique;
   final String method;
   final String? opclass;
+  final Map<String, String> options;
 }
 
 ClassElement? _classOf(DartType type) {
@@ -963,7 +1000,7 @@ String _columnProperty(ClassElement clazz, String columnName) {
     final name = column == null
         ? _snake(field.displayName)
         : ConstantReader(column).peek('name')?.stringValue ??
-            _snake(field.displayName);
+              _snake(field.displayName);
     if (name == columnName) return field.displayName;
   }
   return _camel(columnName);
@@ -1078,7 +1115,8 @@ String _pluralize(String name) {
   return '${name}s';
 }
 
-String _escape(String value) => value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+String _escape(String value) =>
+    value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
 
 String _literal(Object value) {
   if (value is String) return "'${_escape(value)}'";

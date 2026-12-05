@@ -64,12 +64,27 @@ final class Column {
   /// A constant default value. SQL expressions are not supported.
   final Object? defaultValue;
 
-  const Column({this.name, this.length, this.unique = false, this.defaultValue});
+  const Column({
+    this.name,
+    this.length,
+    this.unique = false,
+    this.defaultValue,
+  });
 }
 
 /// Marks a `String` field as PostgreSQL `uuid`.
 final class Uuid {
   const Uuid();
+}
+
+/// Marks a `List<double>` field as a pgvector column.
+///
+/// Fixed dimensions map to `vector(n)`. Without dimensions the column is an
+/// unconstrained `vector`; length validation is then skipped.
+final class Vector {
+  final int? dimensions;
+
+  const Vector({this.dimensions});
 }
 
 /// Marks a `DateTime` field as PostgreSQL `date`.
@@ -118,12 +133,16 @@ final class Index {
   /// Optional operator class for the indexed column.
   final IndexOpclass? opclass;
 
+  /// Index build options, for example HNSW `m` / `ef_construction`.
+  final Map<String, String> options;
+
   const Index(
     this.columns, {
     this.name,
     this.unique = false,
     this.method = IndexMethod.btree,
     this.opclass,
+    this.options = const {},
   });
 }
 
@@ -132,7 +151,10 @@ enum IndexOpclass {
   ginTrigram('gin_trgm_ops'),
   gistTrigram('gist_trgm_ops'),
   jsonbPathOps('jsonb_path_ops'),
-  textPatternOps('text_pattern_ops');
+  textPatternOps('text_pattern_ops'),
+  vectorCosineOps('vector_cosine_ops'),
+  vectorL2Ops('vector_l2_ops'),
+  vectorIpOps('vector_ip_ops');
 
   const IndexOpclass(this.sql);
 
@@ -140,7 +162,7 @@ enum IndexOpclass {
 }
 
 /// PostgreSQL index access method.
-enum IndexMethod { btree, hash, gin, gist, brin }
+enum IndexMethod { btree, hash, gin, gist, brin, hnsw, ivfflat }
 
 /// Declares a one-to-many relation.
 ///

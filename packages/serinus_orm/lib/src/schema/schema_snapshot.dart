@@ -9,9 +9,7 @@ final class SchemaSnapshot {
 
   const SchemaSnapshot(this.tables);
 
-  factory SchemaSnapshot.fromEntities(
-    Iterable<EntityMeta<Object?>> entities,
-  ) {
+  factory SchemaSnapshot.fromEntities(Iterable<EntityMeta<Object?>> entities) {
     return SchemaSnapshot({
       for (final entity in entities)
         tableKey(entity.schema, OrmNaming.table(entity.table)):
@@ -74,6 +72,7 @@ final class ColumnSnapshot {
   final bool unique;
   final int? length;
   final ColumnType? elementType;
+  final int? vectorDimensions;
   final Object? defaultValue;
 
   const ColumnSnapshot({
@@ -85,38 +84,42 @@ final class ColumnSnapshot {
     this.unique = false,
     this.length,
     this.elementType,
+    this.vectorDimensions,
     this.defaultValue,
   });
 
   factory ColumnSnapshot.fromMeta(ColumnMeta column) => ColumnSnapshot(
-        name: column.name,
-        type: column.type,
-        nullable: column.nullable,
-        primaryKey: column.primaryKey,
-        autoIncrement: column.isAutoIncrement,
-        unique: column.unique,
-        length: column.length,
-        elementType: column.elementType,
-        defaultValue: column.defaultValue,
-      );
+    name: column.name,
+    type: column.type,
+    nullable: column.nullable,
+    primaryKey: column.primaryKey,
+    autoIncrement: column.isAutoIncrement,
+    unique: column.unique,
+    length: column.length,
+    elementType: column.elementType,
+    vectorDimensions: column.vectorDimensions,
+    defaultValue: column.defaultValue,
+  );
 
   ColumnSpec toSpec() => ColumnSpec(
-        name,
-        type,
-        nullable: nullable,
-        unique: unique,
-        primaryKey: primaryKey,
-        autoIncrement: autoIncrement,
-        length: length,
-        defaultValue: defaultValue,
-        elementType: elementType,
-      );
+    name,
+    type,
+    nullable: nullable,
+    unique: unique,
+    primaryKey: primaryKey,
+    autoIncrement: autoIncrement,
+    length: length,
+    defaultValue: defaultValue,
+    elementType: elementType,
+    vectorDimensions: vectorDimensions,
+  );
 
   bool sameShape(ColumnSnapshot other) =>
       type == other.type &&
       nullable == other.nullable &&
       length == other.length &&
-      elementType == other.elementType;
+      elementType == other.elementType &&
+      vectorDimensions == other.vectorDimensions;
 }
 
 /// One index in a [TableSnapshot].
@@ -135,10 +138,6 @@ final class IndexSnapshot {
 
   String get signature => '${columns.join(',')}|$unique|${method.name}';
 
-  IndexMeta toMeta() => IndexMeta(
-        columns: columns,
-        name: name,
-        unique: unique,
-        method: method,
-      );
+  IndexMeta toMeta() =>
+      IndexMeta(columns: columns, name: name, unique: unique, method: method);
 }

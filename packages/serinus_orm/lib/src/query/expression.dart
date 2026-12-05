@@ -86,7 +86,9 @@ final class SqlFunction<T> extends Expression<T> {
 
   @override
   String compile(SqlBuilder builder) {
-    final args = arguments.map((argument) => argument.compile(builder)).join(', ');
+    final args = arguments
+        .map((argument) => argument.compile(builder))
+        .join(', ');
     return '$name(${distinct ? 'DISTINCT ' : ''}$args)';
   }
 }
@@ -123,6 +125,33 @@ final class BinaryExpression<T> extends Expression<T> {
       '(${left.compile(builder)} ${operator.sql} ${right.compile(builder)})';
 }
 
+/// pgvector distance between a column and a query vector.
+///
+/// Compiles to `("embedding" <=> $1::vector)` for cosine, `<->` for L2 and
+/// `<#>` for the negative inner product. Use [Expression.lt]/[Expression.lte]
+/// to filter by distance and [ExpressionOrdering] to order by it.
+final class VectorDistanceExpression extends Expression<double> {
+  const VectorDistanceExpression(this.column, this.metric, this.query);
+
+  final ColumnMeta column;
+  final VectorMetric metric;
+  final List<double> query;
+
+  @override
+  String compile(SqlBuilder builder) {
+    final dimensions = column.vectorDimensions;
+    if (dimensions != null && query.length != dimensions) {
+      throw ArgumentError.value(
+        query.length,
+        column.property,
+        'Expected $dimensions dimensions',
+      );
+    }
+    return '(${quoteColumn(column.name)} ${metric.sql} '
+        '${builder.bindVector(query)})';
+  }
+}
+
 final class _CastExpression<T> extends Expression<T> {
   const _CastExpression(this.inner, this.type);
 
@@ -135,21 +164,22 @@ final class _CastExpression<T> extends Expression<T> {
 }
 
 String _castType(ColumnType type) => switch (type) {
-      ColumnType.integer => 'integer',
-      ColumnType.bigint => 'bigint',
-      ColumnType.doublePrecision => 'double precision',
-      ColumnType.numeric => 'numeric',
-      ColumnType.text => 'text',
-      ColumnType.boolean => 'boolean',
-      ColumnType.timestamptz => 'timestamptz',
-      ColumnType.timestamp => 'timestamp',
-      ColumnType.date => 'date',
-      ColumnType.time => 'time',
-      ColumnType.uuid => 'uuid',
-      ColumnType.jsonb => 'jsonb',
-      ColumnType.bytea => 'bytea',
-      ColumnType.array => 'text[]',
-    };
+  ColumnType.integer => 'integer',
+  ColumnType.bigint => 'bigint',
+  ColumnType.doublePrecision => 'double precision',
+  ColumnType.numeric => 'numeric',
+  ColumnType.text => 'text',
+  ColumnType.boolean => 'boolean',
+  ColumnType.timestamptz => 'timestamptz',
+  ColumnType.timestamp => 'timestamp',
+  ColumnType.date => 'date',
+  ColumnType.time => 'time',
+  ColumnType.uuid => 'uuid',
+  ColumnType.jsonb => 'jsonb',
+  ColumnType.bytea => 'bytea',
+  ColumnType.array => 'text[]',
+  ColumnType.vector => 'vector',
+};
 
 final class _ExpressionComparePredicate extends Predicate {
   const _ExpressionComparePredicate(this.left, this.operator, this.value);
@@ -256,8 +286,7 @@ final class SqlFunctions {
   static Expression<String> toTsVector(
     String config,
     Expression<Object?> value,
-  ) =>
-      SqlFunction<String>('to_tsvector', [ValueExpression(config), value]);
+  ) => SqlFunction<String>('to_tsvector', [ValueExpression(config), value]);
 
   static Expression<String> toTsQuery(String config, String query) =>
       SqlFunction<String>('to_tsquery', [
@@ -274,23 +303,18 @@ final class SqlFunctions {
   static Expression<double> tsRank(
     Expression<Object?> vector,
     Expression<Object?> query,
-  ) =>
-      SqlFunction<double>('ts_rank', [vector, query]);
+  ) => SqlFunction<double>('ts_rank', [vector, query]);
 
   static Expression<double> similarity(
     Expression<Object?> left,
     Expression<Object?> right,
-  ) =>
-      SqlFunction<double>('similarity', [left, right]);
+  ) => SqlFunction<double>('similarity', [left, right]);
 
   static Expression<String> concatWs(
     String separator,
     List<Expression<Object?>> values,
   ) =>
-      SqlFunction<String>('concat_ws', [
-        ValueExpression(separator),
-        ...values,
-      ]);
+      SqlFunction<String>('concat_ws', [ValueExpression(separator), ...values]);
 
   static Expression<String> concat(List<Expression<Object?>> values) =>
       SqlFunction<String>('concat', values);
@@ -315,8 +339,7 @@ final class SqlFunctions {
 Expression<String> concatExpressions(
   Expression<Object?> left,
   Expression<Object?> right,
-) =>
-    BinaryExpression<String>(left, BinaryOperator.concat, right);
+) => BinaryExpression<String>(left, BinaryOperator.concat, right);
 
 /// Matches a `tsvector` expression against a `tsquery` expression.
 Predicate tsMatches(Expression<Object?> vector, Expression<Object?> query) =>
@@ -327,5 +350,4 @@ Predicate compareExpressions(
   Expression<Object?> left,
   BinaryOperator operator,
   Expression<Object?> right,
-) =>
-    BinaryExpression<bool>(left, operator, right).asPredicate();
+) => BinaryExpression<bool>(left, operator, right).asPredicate();

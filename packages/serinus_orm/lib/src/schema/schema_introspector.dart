@@ -55,8 +55,8 @@ ORDER BY table_schema, table_name, ordinal_position
         type: type,
         elementType: elementType,
         nullable: row.getString('is_nullable') == 'YES',
-        autoIncrement: isIdentity ||
-            (columnDefault?.startsWith('nextval(') ?? false),
+        autoIncrement:
+            isIdentity || (columnDefault?.startsWith('nextval(') ?? false),
         length: row.getIntOrNull('character_maximum_length'),
         defaultValue: null,
       );
@@ -91,6 +91,7 @@ WHERE tc.constraint_type = 'PRIMARY KEY'
           unique: column.unique,
           length: column.length,
           elementType: column.elementType,
+          vectorDimensions: column.vectorDimensions,
           defaultValue: column.defaultValue,
         );
       }
@@ -152,6 +153,7 @@ ORDER BY n.nspname, t.relname, i.relname
             unique: true,
             length: column.length,
             elementType: column.elementType,
+            vectorDimensions: column.vectorDimensions,
             defaultValue: column.defaultValue,
           );
         }
@@ -174,17 +176,19 @@ final class _MutableTable {
   String? primaryKey;
 
   TableSnapshot freeze() => TableSnapshot(
-        schema: schema,
-        name: name,
-        columns: Map.unmodifiable(columns),
-        indexes: List.unmodifiable(indexes),
-        primaryKey: primaryKey,
-      );
+    schema: schema,
+    name: name,
+    columns: Map.unmodifiable(columns),
+    indexes: List.unmodifiable(indexes),
+    primaryKey: primaryKey,
+  );
 }
 
 (ColumnType, ColumnType?) _mapType(String dataType, String udtName) {
   if (dataType == 'ARRAY' || udtName.startsWith('_')) {
-    final element = _baseType(udtName.startsWith('_') ? udtName.substring(1) : udtName);
+    final element = _baseType(
+      udtName.startsWith('_') ? udtName.substring(1) : udtName,
+    );
     return (ColumnType.array, element);
   }
   return (_baseType(udtName), null);
@@ -205,6 +209,7 @@ ColumnType _baseType(String udtName) {
     'uuid' => ColumnType.uuid,
     'json' || 'jsonb' => ColumnType.jsonb,
     'bytea' => ColumnType.bytea,
+    'vector' => ColumnType.vector,
     _ => ColumnType.text,
   };
 }
@@ -215,6 +220,8 @@ IndexMethod _indexMethod(String method) {
     'gin' => IndexMethod.gin,
     'gist' => IndexMethod.gist,
     'brin' => IndexMethod.brin,
+    'hnsw' => IndexMethod.hnsw,
+    'ivfflat' => IndexMethod.ivfflat,
     _ => IndexMethod.btree,
   };
 }

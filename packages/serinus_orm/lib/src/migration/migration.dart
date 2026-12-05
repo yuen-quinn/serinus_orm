@@ -34,6 +34,7 @@ final class ColumnSpec {
   final int? length;
   final Object? defaultValue;
   final ColumnType? elementType;
+  final int? vectorDimensions;
 
   const ColumnSpec(
     this.name,
@@ -45,21 +46,22 @@ final class ColumnSpec {
     this.length,
     this.defaultValue,
     this.elementType,
+    this.vectorDimensions,
   });
 
   ColumnMeta toColumnMeta() => ColumnMeta(
-        name: name,
-        property: name,
-        type: type,
-        nullable: nullable,
-        unique: unique,
-        primaryKey: primaryKey,
-        idStrategy:
-            autoIncrement ? IdStrategy.autoIncrement : null,
-        length: length,
-        defaultValue: defaultValue,
-        elementType: elementType,
-      );
+    name: name,
+    property: name,
+    type: type,
+    nullable: nullable,
+    unique: unique,
+    primaryKey: primaryKey,
+    idStrategy: autoIncrement ? IdStrategy.autoIncrement : null,
+    length: length,
+    defaultValue: defaultValue,
+    elementType: elementType,
+    vectorDimensions: vectorDimensions,
+  );
 }
 
 /// A generated column backed by a typed expression.
@@ -91,6 +93,7 @@ final class IndexSpec {
     this.method = IndexMethod.btree,
     this.opclass,
     this.where,
+    this.options = const {},
   });
 
   final String? name;
@@ -100,6 +103,9 @@ final class IndexSpec {
   final IndexMethod method;
   final IndexOpclass? opclass;
   final Predicate? where;
+
+  /// Index build options, for example HNSW `m` / `ef_construction`.
+  final Map<String, String> options;
 }
 
 /// A table check constraint backed by a typed predicate.
@@ -176,14 +182,13 @@ final class Schema {
     bool nullable = false,
     bool unique = false,
     int? length,
-  }) =>
-      column(
-        name,
-        ColumnType.text,
-        nullable: nullable,
-        unique: unique,
-        length: length,
-      );
+  }) => column(
+    name,
+    ColumnType.text,
+    nullable: nullable,
+    unique: unique,
+    length: length,
+  );
 
   static ColumnSpec bigint(
     String name, {
@@ -191,15 +196,14 @@ final class Schema {
     bool unique = false,
     bool primaryKey = false,
     bool autoIncrement = false,
-  }) =>
-      column(
-        name,
-        ColumnType.bigint,
-        nullable: nullable,
-        unique: unique,
-        primaryKey: primaryKey,
-        autoIncrement: autoIncrement,
-      );
+  }) => column(
+    name,
+    ColumnType.bigint,
+    nullable: nullable,
+    unique: unique,
+    primaryKey: primaryKey,
+    autoIncrement: autoIncrement,
+  );
 
   static ColumnSpec integer(
     String name, {
@@ -207,33 +211,25 @@ final class Schema {
     bool unique = false,
     bool primaryKey = false,
     bool autoIncrement = false,
-  }) =>
-      column(
-        name,
-        ColumnType.integer,
-        nullable: nullable,
-        unique: unique,
-        primaryKey: primaryKey,
-        autoIncrement: autoIncrement,
-      );
+  }) => column(
+    name,
+    ColumnType.integer,
+    nullable: nullable,
+    unique: unique,
+    primaryKey: primaryKey,
+    autoIncrement: autoIncrement,
+  );
 
   static ColumnSpec boolean(
     String name, {
     bool nullable = false,
     bool unique = false,
-  }) =>
-      column(name, ColumnType.boolean, nullable: nullable, unique: unique);
+  }) => column(name, ColumnType.boolean, nullable: nullable, unique: unique);
 
-  static ColumnSpec timestamptz(
-    String name, {
-    bool nullable = false,
-  }) =>
+  static ColumnSpec timestamptz(String name, {bool nullable = false}) =>
       column(name, ColumnType.timestamptz, nullable: nullable);
 
-  static ColumnSpec jsonb(
-    String name, {
-    bool nullable = false,
-  }) =>
+  static ColumnSpec jsonb(String name, {bool nullable = false}) =>
       column(name, ColumnType.jsonb, nullable: nullable);
 }
 
@@ -255,8 +251,9 @@ final class MigrationBuilder {
     required List<ColumnSpec> columns,
     List<IndexMeta> indexes = const [],
   }) async {
-    final columnSql =
-        columns.map((column) => SchemaSync.columnDefinition(column.toColumnMeta())).join(', ');
+    final columnSql = columns
+        .map((column) => SchemaSync.columnDefinition(column.toColumnMeta()))
+        .join(', ');
     await session.execute(
       'CREATE TABLE IF NOT EXISTS ${quoteTable(table, schema: schema)} '
       '($columnSql)',
@@ -305,21 +302,28 @@ final class MigrationBuilder {
     final where = spec.where == null
         ? ''
         : ' WHERE ${spec.where!.compile(builder)}';
+    final withOptions = spec.options.isEmpty
+        ? ''
+        : ' WITH (${spec.options.entries.map((entry) => '${entry.key} = ${entry.value}').join(', ')})';
 
     await session.execute(
       'CREATE ${spec.unique ? 'UNIQUE ' : ''}'
       'INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
       'ON ${quoteTable(table, schema: schema)} '
-      'USING ${spec.method.name} ($target$opclass)$where',
+      'USING ${spec.method.name} ($target$opclass)$withOptions$where',
     );
   }
 
+  /// Installs a PostgreSQL extension, for example `vector` or `pg_trgm`.
+  Future<void> createExtension(String name) async {
+    if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(name)) {
+      throw ArgumentError.value(name, 'name', 'Invalid extension name');
+    }
+    await session.execute('CREATE EXTENSION IF NOT EXISTS $name');
+  }
+
   /// Adds a check constraint.
-  Future<void> addCheck(
-    String table,
-    CheckSpec check, {
-    String? schema,
-  }) async {
+  Future<void> addCheck(String table, CheckSpec check, {String? schema}) async {
     final builder = SqlBuilder(inlineLiterals: true);
     final expression = check.predicate.compile(builder);
     await session.execute(
@@ -427,11 +431,7 @@ final class MigrationBuilder {
     );
   }
 
-  Future<void> renameTable(
-    String from,
-    String to, {
-    String? schema,
-  }) async {
+  Future<void> renameTable(String from, String to, {String? schema}) async {
     await session.execute(
       'ALTER TABLE ${quoteTable(from, schema: schema)} '
       'RENAME TO ${quoteIdentifier(to)}',
@@ -448,10 +448,7 @@ final class MigrationBuilder {
     );
   }
 
-  Future<void> dropIndex(
-    String name, {
-    bool ifExists = true,
-  }) async {
+  Future<void> dropIndex(String name, {bool ifExists = true}) async {
     final existence = ifExists ? 'IF EXISTS ' : '';
     await session.execute('DROP INDEX $existence${quoteIdentifier(name)}');
   }
@@ -462,10 +459,7 @@ final class MigrationReport {
   final List<String> applied;
   final List<String> skipped;
 
-  const MigrationReport({
-    required this.applied,
-    required this.skipped,
-  });
+  const MigrationReport({required this.applied, required this.skipped});
 
   bool get hasChanges => applied.isNotEmpty;
 }
@@ -475,10 +469,7 @@ final class MigrationStatus {
   final List<String> applied;
   final List<String> pending;
 
-  const MigrationStatus({
-    required this.applied,
-    required this.pending,
-  });
+  const MigrationStatus({required this.applied, required this.pending});
 
   bool get isUpToDate => pending.isEmpty;
 }

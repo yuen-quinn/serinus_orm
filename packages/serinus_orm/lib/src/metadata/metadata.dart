@@ -41,6 +41,7 @@ enum ColumnType {
   jsonb,
   bytea,
   array,
+  vector,
 }
 
 /// Describes one entity column.
@@ -62,6 +63,9 @@ final class ColumnMeta {
   /// Element type for [ColumnType.array].
   final ColumnType? elementType;
 
+  /// Fixed dimensions for [ColumnType.vector], when declared as `vector(n)`.
+  final int? vectorDimensions;
+
   const ColumnMeta({
     required this.name,
     required this.property,
@@ -77,6 +81,7 @@ final class ColumnMeta {
     this.length,
     this.defaultValue,
     this.elementType,
+    this.vectorDimensions,
   });
 
   bool get isSnowflake => idStrategy == IdStrategy.snowflake;
@@ -113,12 +118,16 @@ final class IndexMeta {
   /// Optional operator class for the indexed column.
   final IndexOpclass? opclass;
 
+  /// Index build options, for example HNSW `m` / `ef_construction`.
+  final Map<String, String> options;
+
   const IndexMeta({
     required this.columns,
     this.name,
     this.unique = false,
     this.method = IndexMethod.btree,
     this.opclass,
+    this.options = const {},
   });
 }
 
@@ -255,9 +264,84 @@ abstract interface class InsertValues {
 ///
 /// The `postgres` driver infers `List` as an array, so JSONB arrays and maps
 /// must be sent as JSON text and let PostgreSQL cast them to `jsonb`.
+/// Vectors are sent as pgvector's text form and bound with an explicit
+/// `::vector` cast by [SqlBuilder].
 Object? encodeColumnValue(ColumnMeta column, Object? value) {
   if (column.type == ColumnType.jsonb && (value is List || value is Map)) {
     return jsonEncode(value);
   }
+  if (column.type == ColumnType.vector) {
+    if (value == null) return null;
+    if (value is! List) {
+      throw ArgumentError.value(
+        value,
+        column.property,
+        'Vector columns require List<double>',
+      );
+    }
+    final vector = [
+      for (final item in value)
+        if (item is num)
+          item.toDouble()
+        else
+          throw ArgumentError.value(
+            item,
+            column.property,
+            'Vector elements must be numeric',
+          ),
+    ];
+    final dimensions = column.vectorDimensions;
+    if (dimensions != null && vector.length != dimensions) {
+      throw ArgumentError.value(
+        vector.length,
+        column.property,
+        'Expected $dimensions dimensions',
+      );
+    }
+    return VectorParameter(vector);
+  }
   return value;
+}
+
+/// A vector value ready to be bound as `$n::vector`.
+final class VectorParameter {
+  const VectorParameter(this.values);
+
+  final List<double> values;
+
+  String get text => '[${values.join(',')}]';
+}
+
+/// Parses a pgvector text value such as `[0.1,0.2]`.
+List<double>? parseVector(Object? value) {
+  if (value == null) return null;
+  if (value is List) {
+    return [
+      for (final item in value)
+        if (item is num) item.toDouble() else double.parse(item.toString()),
+    ];
+  }
+  final text = value.toString().trim();
+  if (text.isEmpty) return null;
+  final body = text.startsWith('[') && text.endsWith(']')
+      ? text.substring(1, text.length - 1)
+      : text;
+  if (body.trim().isEmpty) return const [];
+  return [for (final part in body.split(',')) double.parse(part.trim())];
+}
+
+/// pgvector distance operators.
+enum VectorMetric {
+  /// Cosine distance: `<=>`.
+  cosine('<=>'),
+
+  /// Euclidean distance: `<->`.
+  l2('<->'),
+
+  /// Negative inner product: `<#>`.
+  innerProduct('<#>');
+
+  const VectorMetric(this.sql);
+
+  final String sql;
 }

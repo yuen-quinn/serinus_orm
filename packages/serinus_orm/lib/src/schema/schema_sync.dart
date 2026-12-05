@@ -34,11 +34,7 @@ final class SchemaSync {
 
   static Iterable<String> _createIndexes(EntityMeta<Object?> entity) sync* {
     for (final index in entity.indexes) {
-      yield indexStatement(
-        entity.table,
-        schema: entity.schema,
-        index: index,
-      );
+      yield indexStatement(entity.table, schema: entity.schema, index: index);
     }
   }
 
@@ -80,6 +76,10 @@ final class SchemaSync {
       ColumnType.jsonb => 'jsonb',
       ColumnType.bytea => 'bytea',
       ColumnType.array => _arrayType(column),
+      ColumnType.vector =>
+        column.vectorDimensions == null
+            ? 'vector'
+            : 'vector(${column.vectorDimensions})',
     };
 
     if (column.type == ColumnType.text && column.length != null) {
@@ -105,6 +105,7 @@ final class SchemaSync {
       ColumnType.jsonb => 'jsonb',
       ColumnType.bytea => 'bytea',
       ColumnType.array => 'text',
+      ColumnType.vector => 'vector',
     };
     return '$elementSql[]';
   }
@@ -119,10 +120,13 @@ final class SchemaSync {
     final unique = index.unique ? 'UNIQUE ' : '';
     final columns = index.columns.map(quoteColumn).join(', ');
     final opclass = index.opclass == null ? '' : ' ${index.opclass!.sql}';
+    final withOptions = index.options.isEmpty
+        ? ''
+        : ' WITH (${index.options.entries.map((entry) => '${entry.key} = ${entry.value}').join(', ')})';
 
     return 'CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
         'ON ${quoteTable(table, schema: schema)} '
-        'USING ${index.method.name} ($columns$opclass)';
+        'USING ${index.method.name} ($columns$opclass)$withOptions';
   }
 
   /// Returns the default or explicit index name.

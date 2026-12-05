@@ -14,15 +14,25 @@ final class SqlBuilder {
   final List<Object?> parameters = [];
 
   String bind(Object? value) {
+    if (value is VectorParameter) return bindVector(value.values);
     if (inlineLiterals) return _literal(value);
     parameters.add(value);
     return '\$${parameters.length}';
+  }
+
+  /// Binds a pgvector value with the explicit `::vector` cast the driver needs.
+  String bindVector(List<double> values) {
+    final parameter = VectorParameter(values);
+    if (inlineLiterals) return _literal(parameter);
+    parameters.add(parameter.text);
+    return '\$${parameters.length}::vector';
   }
 
   bool get isEmpty => parameters.isEmpty;
 
   static String _literal(Object? value) {
     if (value == null) return 'NULL';
+    if (value is VectorParameter) return "'${value.text}'::vector";
     if (value is bool) return value ? 'TRUE' : 'FALSE';
     if (value is num) return value.toString();
     if (value is String) return "'${value.replaceAll("'", "''")}'";

@@ -21,14 +21,14 @@ final class EntityQuery<T> {
     bool skipLocked = false,
     bool withDeleted = false,
     List<RelationRef<T, dynamic, dynamic>> includes = const [],
-  })  : _where = where,
-        _orderBy = orderBy,
-        _limit = limit,
-        _offset = offset,
-        _forUpdate = forUpdate,
-        _skipLocked = skipLocked,
-        _withDeleted = withDeleted,
-        _includes = includes;
+  }) : _where = where,
+       _orderBy = orderBy,
+       _limit = limit,
+       _offset = offset,
+       _forUpdate = forUpdate,
+       _skipLocked = skipLocked,
+       _withDeleted = withDeleted,
+       _includes = includes;
 
   final OrmSession session;
   final EntityMeta<T> meta;
@@ -42,22 +42,18 @@ final class EntityQuery<T> {
   final bool _withDeleted;
   final List<RelationRef<T, dynamic, dynamic>> _includes;
 
-  EntityQuery<T> where(Predicate predicate) => _copyWith(
-        where: [..._where, predicate],
-      );
+  EntityQuery<T> where(Predicate predicate) =>
+      _copyWith(where: [..._where, predicate]);
 
-  EntityQuery<T> orderBy(OrderBy order) => _copyWith(
-        orderBy: [..._orderBy, order],
-      );
+  EntityQuery<T> orderBy(OrderBy order) =>
+      _copyWith(orderBy: [..._orderBy, order]);
 
   EntityQuery<T> limit(int count) => _copyWith(limit: count);
 
   EntityQuery<T> offset(int count) => _copyWith(offset: count);
 
-  EntityQuery<T> forUpdate({bool skipLocked = false}) => _copyWith(
-        forUpdate: true,
-        skipLocked: skipLocked,
-      );
+  EntityQuery<T> forUpdate({bool skipLocked = false}) =>
+      _copyWith(forUpdate: true, skipLocked: skipLocked);
 
   /// Includes rows marked as soft-deleted.
   EntityQuery<T> withDeleted() => _copyWith(withDeleted: true);
@@ -121,8 +117,7 @@ final class EntityQuery<T> {
   ProjectedQuery<T, F> project<F>(
     F fields,
     List<Selection> Function(F fields) selections,
-  ) =>
-      ProjectedQuery<T, F>(this, fields, selections(fields));
+  ) => ProjectedQuery<T, F>(this, fields, selections(fields));
 
   Future<T> first() async {
     final value = await firstOrNull();
@@ -144,15 +139,8 @@ final class EntityQuery<T> {
     }
 
     final total = await count();
-    final items = await limit(pageSize)
-        .offset((page - 1) * pageSize)
-        .toList();
-    return Page(
-      items: items,
-      page: page,
-      pageSize: pageSize,
-      total: total,
-    );
+    final items = await limit(pageSize).offset((page - 1) * pageSize).toList();
+    return Page(items: items, page: page, pageSize: pageSize, total: total);
   }
 
   /// Returns one keyset page ordered by [key].
@@ -264,8 +252,7 @@ final class EntityQuery<T> {
     final versionColumns = meta.columns
         .where((column) => column.version)
         .toList(growable: false);
-    final versionColumn =
-        versionColumns.isEmpty ? null : versionColumns.first;
+    final versionColumn = versionColumns.isEmpty ? null : versionColumns.first;
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
       sets.add(
         '${quoteColumn(versionColumn.name)} = '
@@ -275,10 +262,7 @@ final class EntityQuery<T> {
 
     final where = _compileWhere(builder);
     final sql = 'UPDATE ${_table()} SET ${sets.join(', ')} WHERE $where';
-    final result = await session.execute(
-      sql,
-      parameters: builder.parameters,
-    );
+    final result = await session.execute(sql, parameters: builder.parameters);
     return result.affectedRows;
   }
 
@@ -293,10 +277,7 @@ final class EntityQuery<T> {
     final builder = SqlBuilder();
     final where = _compileWhere(builder);
     final sql = 'DELETE FROM ${_table()} WHERE $where';
-    final result = await session.execute(
-      sql,
-      parameters: builder.parameters,
-    );
+    final result = await session.execute(sql, parameters: builder.parameters);
     return result.affectedRows;
   }
 
@@ -307,7 +288,7 @@ final class EntityQuery<T> {
 
     if (_orderBy.isNotEmpty) {
       buffer.write(
-        ' ORDER BY ${_orderBy.map((order) => order.compile()).join(', ')}',
+        ' ORDER BY ${_orderBy.map((order) => order.compile(builder)).join(', ')}',
       );
     }
 
@@ -335,14 +316,13 @@ final class EntityQuery<T> {
     }
 
     if (predicates.isEmpty) return null;
-    return predicates.map((predicate) => predicate.compile(builder)).join(
-          ' AND ',
-        );
+    return predicates
+        .map((predicate) => predicate.compile(builder))
+        .join(' AND ');
   }
 
   String _table() => quoteTable(meta.table, schema: meta.schema);
 }
-
 
 /// A query that returns selected columns and aggregates.
 final class ProjectedQuery<T, F> {
@@ -355,11 +335,11 @@ final class ProjectedQuery<T, F> {
     List<SelectionOrder> orderBy = const [],
     int? limit,
     int? offset,
-  })  : _groupBy = groupBy,
-        _having = having,
-        _orderBy = orderBy,
-        _limit = limit,
-        _offset = offset;
+  }) : _groupBy = groupBy,
+       _having = having,
+       _orderBy = orderBy,
+       _limit = limit,
+       _offset = offset;
 
   final EntityQuery<T> _source;
   final F fields;
@@ -370,14 +350,9 @@ final class ProjectedQuery<T, F> {
   final int? _limit;
   final int? _offset;
 
-  ProjectedQuery<T, F> groupBy(
-    List<Field<Object?>> Function(F fields) group,
-  ) {
+  ProjectedQuery<T, F> groupBy(List<Field<Object?>> Function(F fields) group) {
     return _copyWith(
-      groupBy: [
-        ..._groupBy,
-        ...group(fields).map((field) => field.column),
-      ],
+      groupBy: [..._groupBy, ...group(fields).map((field) => field.column)],
     );
   }
 
@@ -472,7 +447,7 @@ final class ProjectedQuery<T, F> {
     }
 
     final orders = [
-      ..._source._orderBy.map((order) => order.compile()),
+      ..._source._orderBy.map((order) => order.compile(builder)),
       ..._orderBy.map((order) => order.compile()),
     ];
     if (orders.isNotEmpty) {

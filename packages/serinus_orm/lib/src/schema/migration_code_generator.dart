@@ -37,10 +37,7 @@ final class MigrationCodeGenerator {
     return buffer.toString();
   }
 
-  String _writeChanges(
-    List<SchemaChange> changes, {
-    required bool reverse,
-  }) {
+  String _writeChanges(List<SchemaChange> changes, {required bool reverse}) {
     final buffer = StringBuffer();
     final ordered = reverse ? changes.reversed : changes;
     for (final change in ordered) {
@@ -125,7 +122,10 @@ final class MigrationCodeGenerator {
       if (column.length != null) 'length: ${column.length}',
       if (column.elementType != null)
         'elementType: ColumnType.${column.elementType!.name}',
-      if (column.defaultValue != null) 'defaultValue: ${_literal(column.defaultValue!)}',
+      if (column.vectorDimensions != null)
+        'vectorDimensions: ${column.vectorDimensions}',
+      if (column.defaultValue != null)
+        'defaultValue: ${_literal(column.defaultValue!)}',
     ];
     return '${args.join(', ')})';
   }

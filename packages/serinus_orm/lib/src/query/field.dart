@@ -3,6 +3,7 @@ import 'expression.dart';
 import 'predicate.dart';
 import 'json.dart';
 import 'selection.dart';
+import 'sql_builder.dart';
 
 /// A typed entity column used to build predicates and assignments.
 final class Field<T> {
@@ -62,13 +63,13 @@ final class Field<T> {
 
   /// Adds [delta] to a numeric column in one statement.
   Assignment increment(num delta) => Assignment.expression(
-        column,
-        BinaryExpression<Object?>(
-          ColumnExpression<Object?>(column),
-          BinaryOperator.add,
-          ValueExpression<Object?>(delta),
-        ),
-      );
+    column,
+    BinaryExpression<Object?>(
+      ColumnExpression<Object?>(column),
+      BinaryOperator.add,
+      ValueExpression<Object?>(delta),
+    ),
+  );
 
   Assignment setNow() => Assignment(column, DateTime.now().toUtc());
 
@@ -82,27 +83,42 @@ final class Field<T> {
   JsonPath jsonPath(List<String> segments) =>
       JsonPath(column, List.unmodifiable(segments));
 
-  AggregateSelection count({String? name}) =>
-      AggregateSelection(column, AggregateFunction.count, alias: name ?? 'count_${column.name}');
+  AggregateSelection count({String? name}) => AggregateSelection(
+    column,
+    AggregateFunction.count,
+    alias: name ?? 'count_${column.name}',
+  );
 
   AggregateSelection countDistinct({String? name}) => AggregateSelection(
-        column,
-        AggregateFunction.count,
-        alias: name ?? 'count_distinct_${column.name}',
-        distinct: true,
-      );
+    column,
+    AggregateFunction.count,
+    alias: name ?? 'count_distinct_${column.name}',
+    distinct: true,
+  );
 
-  AggregateSelection sum({String? name}) =>
-      AggregateSelection(column, AggregateFunction.sum, alias: name ?? 'sum_${column.name}');
+  AggregateSelection sum({String? name}) => AggregateSelection(
+    column,
+    AggregateFunction.sum,
+    alias: name ?? 'sum_${column.name}',
+  );
 
-  AggregateSelection avg({String? name}) =>
-      AggregateSelection(column, AggregateFunction.avg, alias: name ?? 'avg_${column.name}');
+  AggregateSelection avg({String? name}) => AggregateSelection(
+    column,
+    AggregateFunction.avg,
+    alias: name ?? 'avg_${column.name}',
+  );
 
-  AggregateSelection min({String? name}) =>
-      AggregateSelection(column, AggregateFunction.min, alias: name ?? 'min_${column.name}');
+  AggregateSelection min({String? name}) => AggregateSelection(
+    column,
+    AggregateFunction.min,
+    alias: name ?? 'min_${column.name}',
+  );
 
-  AggregateSelection max({String? name}) =>
-      AggregateSelection(column, AggregateFunction.max, alias: name ?? 'max_${column.name}');
+  AggregateSelection max({String? name}) => AggregateSelection(
+    column,
+    AggregateFunction.max,
+    alias: name ?? 'max_${column.name}',
+  );
 
   static Object? _encode(Object? value) => value is Enum ? value.name : value;
 }
@@ -113,7 +129,7 @@ final class Assignment {
 
   /// A `SET column = expression` assignment.
   const Assignment.expression(this.column, Expression<Object?> this.expression)
-      : value = null;
+    : value = null;
 
   final ColumnMeta column;
   final Object? value;
@@ -121,25 +137,67 @@ final class Assignment {
 }
 
 /// One `ORDER BY` term.
+///
+/// Either a plain [column] or an [expression] such as a vector distance.
 final class OrderBy {
   const OrderBy(
-    this.column, {
+    ColumnMeta this.column, {
     this.descending = false,
     this.nullsLast = false,
-  });
+  }) : expression = null;
 
-  final ColumnMeta column;
+  const OrderBy.expression(
+    Expression<Object?> this.expression, {
+    this.descending = false,
+    this.nullsLast = false,
+  }) : column = null;
+
+  final ColumnMeta? column;
+  final Expression<Object?>? expression;
   final bool descending;
   final bool nullsLast;
 
-  String compile() {
+  String compile([SqlBuilder? builder]) {
+    final target = expression != null
+        ? expression!.compile(builder ?? SqlBuilder())
+        : _quote(column!.name);
     final direction = descending ? 'DESC' : 'ASC';
     final nulls = nullsLast ? ' NULLS LAST' : '';
-    return '${_quote(column.name)} $direction$nulls';
+    return '$target $direction$nulls';
   }
 
   static String _quote(String identifier) {
     final escaped = identifier.replaceAll('"', '""');
     return '"$escaped"';
+  }
+}
+
+/// Orders by an expression, for example a vector distance.
+extension ExpressionOrdering<T> on Expression<T> {
+  OrderBy asc({bool nullsLast = false}) =>
+      OrderBy.expression(this, descending: false, nullsLast: nullsLast);
+
+  OrderBy desc({bool nullsLast = false}) =>
+      OrderBy.expression(this, descending: true, nullsLast: nullsLast);
+}
+
+/// pgvector helpers for a `List<double>` column declared with `@Vector`.
+extension VectorField on Field<List<double>> {
+  Expression<double> cosineDistance(List<double> query) =>
+      _distance(VectorMetric.cosine, query);
+
+  Expression<double> l2Distance(List<double> query) =>
+      _distance(VectorMetric.l2, query);
+
+  Expression<double> innerProduct(List<double> query) =>
+      _distance(VectorMetric.innerProduct, query);
+
+  Expression<double> _distance(VectorMetric metric, List<double> query) {
+    if (column.type != ColumnType.vector) {
+      throw StateError(
+        'Column "${column.name}" is not a vector; add @Vector(...)',
+      );
+    }
+    return VectorDistanceExpression(column, metric, query);
   }
 }
