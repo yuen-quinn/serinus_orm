@@ -25,6 +25,8 @@ Implemented in this first slice:
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
+- pgvector columns (`@Vector`), cosine/L2/inner-product distances and
+  HNSW/IVFFlat indexes
 - schema introspection, schema diff and Dart migration generation
 - Serinus `OrmModule.forRoot` and `OrmRequestMiddleware`
 
@@ -82,6 +84,47 @@ final created = await Users.insert(
   UserInsert(email: 'alex@example.com', displayName: 'Alex'),
 );
 ```
+
+### pgvector
+
+```dart
+@Table('items')
+class Item {
+  @Id()
+  final int id;
+
+  @Vector(dimensions: 768)
+  final List<double> embedding;
+}
+
+final query = List<double>.filled(768, 0.1);
+
+final nearest = await Items
+    .where((i) => i.embedding.cosineDistance(query).lt(0.25))
+    .orderBy((i) => i.embedding.cosineDistance(query).asc())
+    .limit(20)
+    .toList();
+```
+
+Migration:
+
+```dart
+await builder.createExtension('vector');
+await builder.createTable($ItemMeta);
+await builder.createIndexSpec(
+  'items',
+  IndexSpec(
+    columns: const ['embedding'],
+    method: IndexMethod.hnsw,
+    opclass: IndexOpclass.vectorCosineOps,
+    options: const {'m': '16', 'ef_construction': '64'},
+  ),
+);
+```
+
+`@Vector` requires `List<double>`; the column is `vector(n)` and values are
+bound with an explicit `::vector` cast. Distance expressions are available as
+`cosineDistance`, `l2Distance` and `innerProduct`.
 
 Serinus module:
 
