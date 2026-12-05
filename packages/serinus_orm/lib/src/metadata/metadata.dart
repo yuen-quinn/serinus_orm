@@ -3,6 +3,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:postgres/postgres.dart' show UndecodedBytes;
+
 import '../annotations/annotations.dart';
 import '../id/id_generator.dart';
 import '../runtime/orm_session.dart' show DbRow;
@@ -315,6 +317,7 @@ final class VectorParameter {
 /// Parses a pgvector text value such as `[0.1,0.2]`.
 List<double>? parseVector(Object? value) {
   if (value == null) return null;
+  if (value is UndecodedBytes) return parseVector(value.asString);
   if (value is List) {
     return [
       for (final item in value)
