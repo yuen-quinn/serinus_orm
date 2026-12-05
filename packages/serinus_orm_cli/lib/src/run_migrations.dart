@@ -48,6 +48,7 @@ Future<int> runMigrations(
 }) async {
   final output = out ?? stdout;
   final errors = err ?? stderr;
+  OrmNaming.tablePrefix = config.tablePrefix;
 
   final parser = _buildParser();
   late final ArgResults results;

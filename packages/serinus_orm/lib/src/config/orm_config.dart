@@ -44,6 +44,9 @@ final class OrmConfig {
   final SnowflakeConfig snowflake;
   final bool logQueries;
 
+  /// Prefix applied to every entity table (for example `tb_`).
+  final String tablePrefix;
+
   const OrmConfig._({
     required this.dialect,
     required this.host,
@@ -55,6 +58,7 @@ final class OrmConfig {
     required this.pool,
     required this.snowflake,
     required this.logQueries,
+    this.tablePrefix = '',
   });
 
   factory OrmConfig.postgres({
@@ -67,6 +71,7 @@ final class OrmConfig {
     OrmPoolConfig pool = const OrmPoolConfig(),
     SnowflakeConfig snowflake = const SnowflakeConfig(),
     bool logQueries = false,
+    String tablePrefix = '',
   }) {
     return OrmConfig._(
       dialect: OrmDialect.postgres,
@@ -79,6 +84,7 @@ final class OrmConfig {
       pool: pool,
       snowflake: snowflake,
       logQueries: logQueries,
+      tablePrefix: tablePrefix,
     );
   }
 
@@ -87,6 +93,7 @@ final class OrmConfig {
     OrmPoolConfig pool = const OrmPoolConfig(),
     SnowflakeConfig snowflake = const SnowflakeConfig(),
     bool logQueries = false,
+    String tablePrefix = '',
   }) {
     final uri = Uri.parse(url.trim());
     if (uri.scheme != 'postgres' && uri.scheme != 'postgresql') {
@@ -118,6 +125,7 @@ final class OrmConfig {
       pool: pool,
       snowflake: snowflake,
       logQueries: logQueries,
+      tablePrefix: tablePrefix,
     );
   }
 

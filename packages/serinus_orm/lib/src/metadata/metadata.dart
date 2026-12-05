@@ -7,6 +7,24 @@ import '../annotations/annotations.dart';
 import '../id/id_generator.dart';
 import '../runtime/orm_session.dart' show DbRow;
 
+/// Global table naming configuration.
+///
+/// Generated metadata stores the unprefixed table name (`packages`). SQL is
+/// emitted through [quoteTable], which prepends [tablePrefix]. Set it from
+/// [OrmConfig.tablePrefix] before any query or migration runs.
+final class OrmNaming {
+  OrmNaming._();
+
+  /// Prefix applied to every entity table, for example `tb_`.
+  static String tablePrefix = '';
+
+  /// Returns [name] with [tablePrefix] applied once.
+  static String table(String name) {
+    if (tablePrefix.isEmpty || name.startsWith(tablePrefix)) return name;
+    return '$tablePrefix$name';
+  }
+}
+
 /// PostgreSQL column types supported by the runtime.
 enum ColumnType {
   integer,

@@ -14,7 +14,7 @@ final class SchemaSnapshot {
   ) {
     return SchemaSnapshot({
       for (final entity in entities)
-        tableKey(entity.schema, entity.table):
+        tableKey(entity.schema, OrmNaming.table(entity.table)):
             TableSnapshot.fromEntity(entity),
     });
   }
@@ -43,7 +43,7 @@ final class TableSnapshot {
     final primary = entity.primaryKey;
     return TableSnapshot(
       schema: entity.schema,
-      name: entity.table,
+      name: OrmNaming.table(entity.table),
       primaryKey: primary.name,
       columns: {
         for (final column in entity.columns)

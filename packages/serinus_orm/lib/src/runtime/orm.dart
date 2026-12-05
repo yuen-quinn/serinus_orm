@@ -1,5 +1,6 @@
 import '../config/orm_config.dart';
 import '../driver/postgres/postgres_backend.dart';
+import '../metadata/metadata.dart';
 import 'orm_backend.dart';
 import 'orm_context.dart';
 import 'orm_session.dart';
@@ -22,6 +23,7 @@ final class Orm {
 
   /// Opens a PostgreSQL pool, verifies connectivity and returns the handle.
   static Future<Orm> connect(OrmConfig config) async {
+    OrmNaming.tablePrefix = config.tablePrefix;
     final backend = switch (config.dialect) {
       OrmDialect.postgres => await PostgresBackend.open(config),
     };

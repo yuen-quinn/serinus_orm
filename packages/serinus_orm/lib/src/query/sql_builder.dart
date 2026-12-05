@@ -1,6 +1,8 @@
 /// Internal SQL construction helpers. Not exported to application code.
 library;
 
+import '../metadata/metadata.dart';
+
 final class SqlBuilder {
   SqlBuilder({this.inlineLiterals = false});
 
@@ -39,7 +41,7 @@ String quoteIdentifier(String identifier) {
 }
 
 String quoteTable(String table, {String? schema}) {
-  final quotedTable = quoteIdentifier(table);
+  final quotedTable = quoteIdentifier(OrmNaming.table(table));
   if (schema == null || schema.isEmpty) return quotedTable;
   return '${quoteIdentifier(schema)}.$quotedTable';
 }
