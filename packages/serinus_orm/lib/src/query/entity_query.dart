@@ -237,28 +237,17 @@ final class EntityQuery<T> {
       );
     }
 
+    final values = <String, Object?>{
+      for (final assignment in assignments)
+        assignment.column.name: assignment.value,
+    };
+    final prepared = meta.prepareUpdate(values);
     final builder = SqlBuilder();
     final sets = <String>[];
-    final assigned = <String>{};
 
-    for (final assignment in assignments) {
-      final name = assignment.column.name;
-      assigned.add(name);
-      final expression = assignment.expression;
-      if (expression != null) {
-        sets.add('${quoteColumn(name)} = ${expression.compile(builder)}');
-        continue;
-      }
-      final value = encodeColumnValue(meta.column(name), assignment.value);
-      sets.add('${quoteColumn(name)} = ${builder.bind(value)}');
-    }
-
-    for (final column in meta.columns) {
-      if (!column.updatedAt || assigned.contains(column.name)) continue;
-      sets.add(
-        '${quoteColumn(column.name)} = '
-        '${builder.bind(DateTime.now().toUtc())}',
-      );
+    for (final entry in prepared.entries) {
+      final value = encodeColumnValue(meta.column(entry.key), entry.value);
+      sets.add('${quoteColumn(entry.key)} = ${builder.bind(value)}');
     }
 
     final versionColumns = meta.columns
@@ -266,7 +255,7 @@ final class EntityQuery<T> {
         .toList(growable: false);
     final versionColumn =
         versionColumns.isEmpty ? null : versionColumns.first;
-    if (versionColumn != null && !assigned.contains(versionColumn.name)) {
+    if (versionColumn != null && !values.containsKey(versionColumn.name)) {
       sets.add(
         '${quoteColumn(versionColumn.name)} = '
         '${quoteColumn(versionColumn.name)} + 1',
