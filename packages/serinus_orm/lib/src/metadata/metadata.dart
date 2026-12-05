@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:postgres/postgres.dart' show UndecodedBytes;
 
@@ -317,7 +318,12 @@ final class VectorParameter {
 /// Parses a pgvector text value such as `[0.1,0.2]`.
 List<double>? parseVector(Object? value) {
   if (value == null) return null;
-  if (value is UndecodedBytes) return parseVector(value.asString);
+  if (value is UndecodedBytes) {
+    if (!value.isBinary) return parseVector(value.asString);
+    final data = ByteData.sublistView(value.bytes);
+    final dimensions = data.getUint16(0);
+    return [for (var i = 0; i < dimensions; i++) data.getFloat32(4 + i * 4)];
+  }
   if (value is List) {
     return [
       for (final item in value)
