@@ -27,22 +27,22 @@ final class TableSnapshot {
   final String name;
   final Map<String, ColumnSnapshot> columns;
   final List<IndexSnapshot> indexes;
-  final String? primaryKey;
+  /// Primary key columns, in declaration order.
+  final List<String> primaryKeys;
 
   const TableSnapshot({
     required this.name,
     required this.columns,
     this.schema,
     this.indexes = const [],
-    this.primaryKey,
+    this.primaryKeys = const [],
   });
 
   factory TableSnapshot.fromEntity(EntityMeta<Object?> entity) {
-    final primary = entity.primaryKey;
     return TableSnapshot(
       schema: entity.schema,
       name: OrmNaming.table(entity.table),
-      primaryKey: primary.name,
+      primaryKeys: [for (final column in entity.primaryKeys) column.name],
       columns: {
         for (final column in entity.columns)
           column.name: ColumnSnapshot.fromMeta(column),

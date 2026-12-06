@@ -33,6 +33,7 @@ Implemented:
 - `@ManyToMany` join tables and relation counts (`withCount`)
 - optimistic locking with `expectedVersion` and `OrmConflictError`
 - batched `insertMany` / `upsertMany` with a parameter budget
+- composite primary keys (table-level `PRIMARY KEY`, multi-column `findByPk`)
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -234,6 +235,33 @@ try {
 
 The version column must use `@Version`, and assigning it directly together with
 `expectedVersion` is rejected.
+
+### Composite keys
+
+An entity with more than one `@Id` field becomes a composite-key table. Every
+key column must use `IdStrategy.assigned`, because the database cannot generate
+a single value for a multi-column key.
+
+```dart
+@Table('memberships')
+class Membership {
+  @Id(strategy: IdStrategy.assigned)
+  final int tenantId;
+
+  @Id(strategy: IdStrategy.assigned)
+  final int id;
+}
+```
+
+DDL emits one table constraint, `PRIMARY KEY ("tenant_id", "id")`. Pass key
+values in declaration order:
+
+```dart
+final membership = await Memberships.findByPk([tenantId, id]);
+```
+
+`insertMany` and `upsertMany` align returned rows by the full key, so composite
+keys keep the input order.
 
 ### Batch writes
 

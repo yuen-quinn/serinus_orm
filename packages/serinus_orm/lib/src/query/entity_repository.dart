@@ -1,6 +1,7 @@
 import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_context.dart';
+import '../runtime/orm_session.dart' show DbRow;
 import 'entity_query.dart';
 import 'field.dart';
 import 'query_plan.dart';
@@ -14,8 +15,18 @@ final class EntityRepository<T> {
 
   EntityQuery<T> query() => EntityQuery<T>(OrmContext.session, meta);
 
+  /// Finds one row by its primary key.
+  ///
+  /// For a composite key pass the values in [EntityMeta.primaryKeys] order,
+  /// for example `findByPk([tenantId, id])`.
   Future<T?> findByPk(Object id) {
-    return query().where(Field<Object?>(meta.primaryKey).eq(id)).firstOrNull();
+    var builder = query();
+    for (final entry in meta.keyValues(id).entries) {
+      builder = builder.where(
+        Field<Object?>(meta.column(entry.key)).eq(entry.value),
+      );
+    }
+    return builder.firstOrNull();
   }
 
   Future<T> insert(InsertValues values) async {
@@ -77,16 +88,10 @@ final class EntityRepository<T> {
           plan.sql,
           parameters: plan.parameters,
         );
+        final keys = meta.primaryKeys.map((column) => column.name).toList();
         for (final row in result.rows) {
           final entity = meta.fromRow(row);
-          final id = meta.primaryKey;
-          final index = chunk
-              .firstWhere(
-                (candidate) =>
-                    candidate.values[id.name] == row[id.name],
-                orElse: () => chunk.first,
-              )
-              .index;
+          final index = _matchKey(chunk, keys, row);
           inserted[index] = entity;
         }
       }
@@ -189,14 +194,9 @@ final class EntityRepository<T> {
           sql,
           parameters: builder.parameters,
         );
+        final keys = meta.primaryKeys.map((column) => column.name).toList();
         for (final row in result.rows) {
-          final id = meta.primaryKey;
-          final index = chunk
-              .firstWhere(
-                (candidate) => candidate.values[id.name] == row[id.name],
-                orElse: () => chunk.first,
-              )
-              .index;
+          final index = _matchKey(chunk, keys, row);
           upserted[index] = meta.fromRow(row);
         }
       }
@@ -289,6 +289,26 @@ final class EntityRepository<T> {
     final result = await session.execute(sql, parameters: builder.parameters);
     if (result.rows.isEmpty) return null;
     return meta.fromRow(result.rows.first);
+  }
+
+  /// Finds the chunk index whose key matches [row].
+  ///
+  /// Matching on the full key keeps composite-key rows aligned. A row that does
+  /// not carry every key column falls back to the first chunk entry.
+  int _matchKey(
+    List<({int index, Map<String, Object?> values})> chunk,
+    List<String> keys,
+    DbRow row,
+  ) {
+    for (final candidate in chunk) {
+      final matches = keys.every(
+        (key) =>
+            candidate.values[key] == row[key] ||
+            candidate.values[key]?.toString() == row[key]?.toString(),
+      );
+      if (matches) return candidate.index;
+    }
+    return chunk.first.index;
   }
 
   void _encodeRow(Map<String, Object?> row) {

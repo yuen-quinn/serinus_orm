@@ -178,15 +178,49 @@ final class EntityMeta<T> {
     for (final column in columns) column.property: column,
   };
 
-  /// Cached primary key column.
+  /// First primary key column.
+  ///
+  /// Together with [primaryKeys] this defines the composite key. Use
+  /// [compositeKey] when the entity may have more than one key column.
   late final ColumnMeta primaryKey = columns.firstWhere(
     (column) => column.primaryKey,
   );
 
-  /// All primary key columns. Today entities have exactly one.
+  /// Every primary key column, in declaration order.
   late final List<ColumnMeta> primaryKeys = List.unmodifiable(
     columns.where((column) => column.primaryKey),
   );
+
+  /// True when the entity key spans more than one column.
+  bool get hasCompositeKey => primaryKeys.length > 1;
+
+  /// Maps a full key to its column values.
+  ///
+  /// Accepts a `Record` for entity keys, or a single value for single-column
+  /// keys.
+  Map<String, Object?> keyValues(Object key) {
+    final keys = primaryKeys;
+    if (keys.length == 1) return {keys.first.name: key};
+
+    if (key is! List) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        '$type uses a composite key of '
+        '${keys.map((c) => c.property).join(', ')}; pass a List of values',
+      );
+    }
+    if (key.length != keys.length) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'Expected ${keys.length} key values, got ${key.length}',
+      );
+    }
+    return {
+      for (var i = 0; i < keys.length; i++) keys[i].name: key[i],
+    };
+  }
 
   /// Cached soft-delete column, if the entity declares one.
   late final ColumnMeta? softDeleteColumn = columns

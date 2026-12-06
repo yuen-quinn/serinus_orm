@@ -79,7 +79,12 @@ WHERE tc.constraint_type = 'PRIMARY KEY'
       final target = tables[key];
       if (target == null) continue;
       final columnName = row.getString('column_name');
-      target.primaryKey = columnName;
+      if (target.primaryKey != columnName) {
+        target.primaryKey = columnName;
+      }
+      if (!target.primaryKeys.contains(columnName)) {
+        target.primaryKeys.add(columnName);
+      }
       final column = target.columns[columnName];
       if (column != null) {
         target.columns[columnName] = ColumnSnapshot(
@@ -175,12 +180,15 @@ final class _MutableTable {
   final List<IndexSnapshot> indexes = [];
   String? primaryKey;
 
+  /// Every primary key column reported by the catalog.
+  final List<String> primaryKeys = [];
+
   TableSnapshot freeze() => TableSnapshot(
     schema: schema,
     name: name,
     columns: Map.unmodifiable(columns),
     indexes: List.unmodifiable(indexes),
-    primaryKey: primaryKey,
+    primaryKeys: List.unmodifiable(primaryKeys),
   );
 }
 

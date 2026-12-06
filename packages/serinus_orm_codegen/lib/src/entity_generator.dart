@@ -872,15 +872,22 @@ final class _EntityContext {
     final primaryKeys = columns.where((column) => column.primaryKey).toList();
     if (primaryKeys.isEmpty) {
       throw InvalidGenerationSourceError(
-        'Entity $className must declare exactly one @Id field.',
+        'Entity $className must declare at least one @Id field.',
         element: clazz,
       );
     }
     if (primaryKeys.length > 1) {
-      throw InvalidGenerationSourceError(
-        'Entity $className declares more than one @Id field.',
-        element: clazz,
+      final generated = primaryKeys.where(
+        (column) => column.idStrategy != null &&
+            column.idStrategy != 'assigned',
       );
+      if (generated.isNotEmpty) {
+        throw InvalidGenerationSourceError(
+          'Entity $className uses a composite key, so every @Id field must use '
+          'IdStrategy.assigned.',
+          element: clazz,
+        );
+      }
     }
 
     final indexes = <_IndexSpec>[];

@@ -128,7 +128,7 @@ SchemaSnapshot _snapshotFor({
   return SchemaSnapshot({
     'public.users': TableSnapshot(
       name: 'users',
-      primaryKey: 'id',
+      primaryKeys: const ['id'],
       columns: columns,
       indexes: indexes ??
           [

@@ -28,8 +28,15 @@ final class SchemaSync {
   }
 
   static String _createTable(EntityMeta<Object?> entity) {
-    final columns = entity.columns.map(columnDefinition).join(', ');
-    return 'CREATE TABLE IF NOT EXISTS ${_table(entity)} ($columns)';
+    final parts = <String>[
+      for (final column in entity.columns)
+        columnDefinition(column, inlinePrimaryKey: !entity.hasCompositeKey),
+    ];
+    if (entity.hasCompositeKey) {
+      final keys = entity.primaryKeys.map((c) => quoteColumn(c.name)).join(', ');
+      parts.add('PRIMARY KEY ($keys)');
+    }
+    return 'CREATE TABLE IF NOT EXISTS ${_table(entity)} (${parts.join(', ')})';
   }
 
   static Iterable<String> _createIndexes(EntityMeta<Object?> entity) sync* {
@@ -39,7 +46,13 @@ final class SchemaSync {
   }
 
   /// Returns the SQL fragment used for one column definition.
-  static String columnDefinition(ColumnMeta column) {
+  ///
+  /// [inlinePrimaryKey] is false for composite keys, where the table carries a
+  /// single `PRIMARY KEY (...)` constraint instead.
+  static String columnDefinition(
+    ColumnMeta column, {
+    bool inlinePrimaryKey = true,
+  }) {
     final buffer = StringBuffer('${quoteColumn(column.name)} ');
 
     if (column.isAutoIncrement) {
@@ -50,7 +63,7 @@ final class SchemaSync {
     }
 
     if (!column.nullable) buffer.write(' NOT NULL');
-    if (column.primaryKey) buffer.write(' PRIMARY KEY');
+    if (column.primaryKey && inlinePrimaryKey) buffer.write(' PRIMARY KEY');
     if (column.unique) buffer.write(' UNIQUE');
     if (column.defaultValue != null) {
       buffer.write(' DEFAULT ${_literal(column.defaultValue!)}');
