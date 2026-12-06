@@ -107,6 +107,54 @@ void main() {
     expect(membershipMeta.hasCompositeKey, isTrue);
   });
 
+  test('paginateAfter supports a composite cursor', () async {
+    final session = FakeSession();
+    session.result = DbResult(
+      rows: [_row(1, 11), _row(1, 12), _row(2, 21)],
+      affectedRows: 3,
+    );
+    OrmContext.setDefault(session);
+
+    final page = await EntityRepository(membershipMeta).query().paginateAfter(
+      keys: [
+        Field<Object?>(membershipMeta.column('tenant_id')),
+        Field<Object?>(membershipMeta.column('id')),
+      ],
+      keyOf: (row) => [row.tenantId, row.id],
+      cursor: [1, 10],
+      limit: 2,
+    );
+
+    expect(page.items.map((row) => '${row.tenantId}/${row.id}'), [
+      '1/11',
+      '1/12',
+    ]);
+    expect(page.nextCursor, [1, 12]);
+    expect(page.hasMore, isTrue);
+    expect(
+      session.lastSql,
+      contains(
+        'WHERE ("tenant_id" > \$1 OR ("tenant_id" = \$2 AND "id" > \$3))',
+      ),
+    );
+    expect(session.lastSql, contains('ORDER BY "tenant_id" ASC, "id" ASC'));
+    expect(session.lastParameters, [1, 1, 10]);
+  });
+
+  test('composite cursor rejects the wrong value count', () {
+    expect(
+      () => EntityRepository(membershipMeta).query().paginateAfter(
+        keys: [
+          Field<Object?>(membershipMeta.column('tenant_id')),
+          Field<Object?>(membershipMeta.column('id')),
+        ],
+        keyOf: (row) => [row.tenantId, row.id],
+        cursor: [1],
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
   test('insertMany keeps composite-key rows aligned', () async {
     final session = FakeSession();
     session.enqueue(

@@ -223,6 +223,19 @@ Predicate likePredicate(
 
 Predicate constantPredicate(bool value) => _ConstantPredicate(value);
 
+/// Groups [predicates] into `(a AND b AND ...)`.
+///
+/// Returns [constantPredicate]`(true)` for an empty list.
+Predicate andPredicate(Iterable<Predicate> predicates) {
+  final list = predicates.toList(growable: false);
+  if (list.isEmpty) return _ConstantPredicate(true);
+  var combined = list.first;
+  for (final predicate in list.skip(1)) {
+    combined = combined.and(predicate);
+  }
+  return combined;
+}
+
 /// Groups [predicates] into `(a OR b OR ...)`.
 ///
 /// Returns [constantPredicate]`(false)` for an empty list.

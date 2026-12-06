@@ -483,6 +483,16 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       buffer.writeln("    property: '${_escape(relation.property)}',");
       buffer.writeln("    localKey: '${_escape(relation.localKey)}',");
       buffer.writeln("    foreignKey: '${_escape(relation.foreignKey)}',");
+      if (relation.localKeys.length > 1) {
+        buffer.writeln(
+          '    localKeys: const ['
+          '${relation.localKeys.map((key) => "'${_escape(key)}'").join(', ')}],',
+        );
+        buffer.writeln(
+          '    foreignKeys: const ['
+          '${relation.foreignKeys.map((key) => "'${_escape(key)}'").join(', ')}],',
+        );
+      }
       buffer.writeln(
         '    localValue: (entity) => entity.${relation.parentValueProperty},',
       );
@@ -973,6 +983,8 @@ final class _EntityContext {
 
     final currentPk = _primaryKeyField(currentClass, field);
     final targetPk = _primaryKeyField(targetClass, field);
+    final currentKeys = _idColumnNames(currentClass);
+    final targetKeys = _idColumnNames(targetClass);
     final target = targetClass.displayName;
 
     if (kind == 'manyToMany') {
@@ -1021,6 +1033,36 @@ final class _EntityContext {
       targetValueProperty = _columnProperty(targetClass, foreignKey);
     }
 
+    final explicitLocal =
+        reader.peek('localKeys')?.listValue
+            .map((value) => ConstantReader(value).stringValue)
+            .whereType<String>()
+            .toList() ??
+        const <String>[];
+    final explicitForeign =
+        reader.peek('foreignKeys')?.listValue
+            .map((value) => ConstantReader(value).stringValue)
+            .whereType<String>()
+            .toList() ??
+        const <String>[];
+
+    // A relation between two composite-key entities links every key column
+    // unless the annotation lists the pairs explicitly.
+    final composite =
+        kind != 'manyToMany' &&
+        currentKeys.length > 1 &&
+        targetKeys.length == currentKeys.length;
+    final localKeys = explicitLocal.isNotEmpty
+        ? explicitLocal
+        : composite
+        ? (kind == 'belongsTo' ? targetKeys : currentKeys)
+        : <String>[];
+    final foreignKeys = explicitForeign.isNotEmpty
+        ? explicitForeign
+        : composite
+        ? (kind == 'belongsTo' ? currentKeys : targetKeys)
+        : <String>[];
+
     return _RelationSpec(
       kind: kind,
       property: field.displayName,
@@ -1028,11 +1070,13 @@ final class _EntityContext {
       targetMeta: '\$${target}Meta',
       targetFieldsClass: '\$${target}Fields',
       targetFields: '\$${_lowerFirst(target)}Fields',
-      foreignKey: foreignKey,
-      localKey: localKey,
+      foreignKey: localKeys.isEmpty ? foreignKey : localKeys.first,
+      localKey: foreignKeys.isEmpty ? localKey : foreignKeys.first,
       parentValueProperty: parentValueProperty,
       targetValueProperty: targetValueProperty,
       isList: kind == 'hasMany',
+      localKeys: localKeys,
+      foreignKeys: foreignKeys,
     );
   }
 
@@ -1239,6 +1283,8 @@ final class _RelationSpec {
     this.throughTargetKey,
     this.sourceKeyProperty,
     this.targetKeyProperty,
+    this.localKeys = const [],
+    this.foreignKeys = const [],
   });
 
   final String kind;
@@ -1261,6 +1307,10 @@ final class _RelationSpec {
   /// Property names on the entity used to populate the join keys.
   final String? sourceKeyProperty;
   final String? targetKeyProperty;
+
+  /// Composite relation key pairs; empty for single-column relations.
+  final List<String> localKeys;
+  final List<String> foreignKeys;
 }
 
 final class _IndexSpec {
@@ -1334,6 +1384,17 @@ String _columnProperty(ClassElement clazz, String columnName) {
     if (name == columnName) return field.displayName;
   }
   return _camel(columnName);
+}
+
+/// Column names of every `@Id` field, in declaration order.
+List<String> _idColumnNames(ClassElement clazz) {
+  return [
+    for (final field in clazz.fields)
+      if (!field.isStatic &&
+          (_annotation(field, 'Id') != null ||
+              _annotation(field, 'SnowflakeId') != null))
+        _columnName(clazz, field.displayName, field),
+  ];
 }
 
 FieldElement? _findBelongsTo(ClassElement target, String currentClassName) {

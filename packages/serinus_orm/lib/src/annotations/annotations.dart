@@ -174,7 +174,18 @@ final class HasMany {
   /// Local column referenced by [foreignKey]. Defaults to the primary key.
   final String? localKey;
 
-  const HasMany({this.foreignKey, this.localKey});
+  /// Extra target columns for a composite relation.
+  final List<String> foreignKeys;
+
+  /// Extra local columns for a composite relation.
+  final List<String> localKeys;
+
+  const HasMany({
+    this.foreignKey,
+    this.localKey,
+    this.foreignKeys = const [],
+    this.localKeys = const [],
+  });
 }
 
 /// Declares a one-to-one relation.
@@ -182,7 +193,18 @@ final class HasOne {
   final String? foreignKey;
   final String? localKey;
 
-  const HasOne({this.foreignKey, this.localKey});
+  /// Extra target columns for a composite relation.
+  final List<String> foreignKeys;
+
+  /// Extra local columns for a composite relation.
+  final List<String> localKeys;
+
+  const HasOne({
+    this.foreignKey,
+    this.localKey,
+    this.foreignKeys = const [],
+    this.localKeys = const [],
+  });
 }
 
 /// Declares the owning side of a many-to-one relation.
@@ -195,7 +217,18 @@ final class BelongsTo {
   /// Column on the target table. Defaults to its primary key.
   final String? localKey;
 
-  const BelongsTo({this.foreignKey, this.localKey});
+  /// Extra columns on this table for a composite relation.
+  final List<String> foreignKeys;
+
+  /// Extra columns on the target table for a composite relation.
+  final List<String> localKeys;
+
+  const BelongsTo({
+    this.foreignKey,
+    this.localKey,
+    this.foreignKeys = const [],
+    this.localKeys = const [],
+  });
 }
 
 /// Declares a many-to-many relation through a join table.

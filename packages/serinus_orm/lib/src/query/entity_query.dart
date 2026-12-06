@@ -336,26 +336,25 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     );
   }
 
+  /// Builds the `ON` conditions for every key pair of [relation].
+  ///
+  /// Composite relations declare extra pairs with `localKeys` / `foreignKeys`;
+  /// the pairs are combined with `AND`.
   List<Predicate> _relationPredicates(
     RelationRef<T, dynamic, dynamic> relation,
     String joinAlias,
   ) {
-    late final ColumnMeta left;
-    late final ColumnMeta right;
-    if (relation.kind == RelationKind.belongsTo) {
-      left = meta.column(relation.foreignKey);
-      right = relation.target.column(relation.localKey);
-    } else {
-      left = meta.column(relation.localKey);
-      right = relation.target.column(relation.foreignKey);
-    }
+    final belongsTo = relation.kind == RelationKind.belongsTo;
+    final baseKeys = belongsTo ? relation.foreignKeys : relation.localKeys;
+    final targetKeys = belongsTo ? relation.localKeys : relation.foreignKeys;
     return [
-      columnEquals(
-        left,
-        right,
-        leftQualifier: _spec.baseQualifier,
-        rightQualifier: joinAlias,
-      ),
+      for (var i = 0; i < baseKeys.length; i++)
+        columnEquals(
+          meta.column(baseKeys[i]),
+          relation.target.column(targetKeys[i]),
+          leftQualifier: _spec.baseQualifier,
+          rightQualifier: joinAlias,
+        ),
     ];
   }
 
@@ -569,8 +568,13 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
   /// Returns one keyset page ordered by [key].
   ///
   /// [keyOf] reads the key from an entity so the next cursor can be returned.
+  ///
+  /// Pass [keys] and a `List` [cursor] to page over a composite key. The cursor
+  /// is compared lexicographically: later key columns only break ties on equal
+  /// earlier columns.
   Future<CursorPage<T>> paginateAfter({
-    required Field<Object?> key,
+    Field<Object?>? key,
+    List<Field<Object?>> keys = const [],
     required Object? Function(T item) keyOf,
     Object? cursor,
     int limit = 20,
@@ -580,15 +584,36 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
       throw ArgumentError.value(limit, 'limit', 'Must be >= 1');
     }
 
+    final order = keys.isNotEmpty ? keys : [?key];
+    if (order.isEmpty) {
+      throw ArgumentError('paginateAfter needs a key or keys');
+    }
+
     final predicates = <Predicate>[..._spec.where];
     if (cursor != null) {
-      predicates.add(ascending ? key.gt(cursor) : key.lt(cursor));
+      final cursorValues = cursor is List ? cursor : [cursor];
+      if (cursorValues.length != order.length) {
+        throw ArgumentError.value(
+          cursor,
+          'cursor',
+          'Expected ${order.length} cursor values',
+        );
+      }
+      predicates.add(
+        order.length == 1
+            ? (ascending
+                  ? order.first.gt(cursorValues.first)
+                  : order.first.lt(cursorValues.first))
+            : _keysetPredicate(order, cursorValues, ascending: ascending),
+      );
     }
 
     final query = _withSpec(
       _spec.copyWith(
         where: predicates,
-        orderBy: [ascending ? key.asc() : key.desc()],
+        orderBy: [
+          for (final field in order) ascending ? field.asc() : field.desc(),
+        ],
         limit: limit + 1,
       ),
     );
@@ -600,6 +625,24 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
       nextCursor: hasMore && items.isNotEmpty ? keyOf(items.last) : null,
       hasMore: hasMore,
     );
+  }
+
+  /// `(k1 > c1) OR (k1 = c1 AND k2 > c2) OR ...` for [keys] ascending, with `>`
+  /// replaced by `<` when [ascending] is false.
+  Predicate _keysetPredicate(
+    List<Field<Object?>> keys,
+    List<Object?> cursor, {
+    required bool ascending,
+  }) {
+    final branches = <Predicate>[];
+    for (var i = 0; i < keys.length; i++) {
+      final conditions = <Predicate>[
+        for (var j = 0; j < i; j++) keys[j].eq(cursor[j]),
+        ascending ? keys[i].gt(cursor[i]) : keys[i].lt(cursor[i]),
+      ];
+      branches.add(andPredicate(conditions));
+    }
+    return orPredicate(branches);
   }
 
   Future<int> count() async {

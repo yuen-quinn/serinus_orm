@@ -28,7 +28,11 @@ final class RelationRef<T, R, F> {
     int? offset,
     List<RelationRef<R, dynamic, dynamic>> includes = const [],
     ManyToManyMeta? through,
-  }) : _where = where,
+    List<String> localKeys = const [],
+    List<String> foreignKeys = const [],
+  }) : _localKeys = localKeys,
+       _foreignKeys = foreignKeys,
+       _where = where,
        _orderBy = orderBy,
        _limit = limit,
        _offset = offset,
@@ -42,6 +46,19 @@ final class RelationRef<T, R, F> {
   final String property;
   final String localKey;
   final String foreignKey;
+
+  /// Extra key pairs for a composite relation.
+  ///
+  /// `localKeys[i]` on [parent] matches `foreignKeys[i]` on [target]; [localKey]
+  /// and [foreignKey] are the first pair.
+  final List<String> _localKeys;
+  final List<String> _foreignKeys;
+
+  List<String> get localKeys =>
+      _localKeys.isEmpty ? [localKey] : _localKeys;
+
+  List<String> get foreignKeys =>
+      _foreignKeys.isEmpty ? [foreignKey] : _foreignKeys;
   final Object? Function(T parent) localValue;
   final Object? Function(R target) targetValue;
 
@@ -110,6 +127,8 @@ final class RelationRef<T, R, F> {
       offset: offset ?? _offset,
       includes: includes ?? _includes,
       through: _through,
+      localKeys: localKeys,
+      foreignKeys: foreignKeys,
     );
   }
 
@@ -129,18 +148,11 @@ final class RelationRef<T, R, F> {
         ? target.primaryKey
         : target.column(foreignKey);
 
-    var query = EntityQuery<R>(
-      session,
-      target,
-    ).where(Field<Object?>(lookupColumn).inList(values));
-    for (final predicate in _where) {
-      query = query.where(predicate);
+    final loaded = <R>[];
+    for (final chunk in _chunk(values)) {
+      loaded.addAll(await _query(session, lookupColumn, chunk));
     }
-    for (final order in _orderBy) {
-      query = query.orderBy(order);
-    }
-
-    var rows = await query.toList();
+    var rows = loaded;
     for (final nested in _includes) {
       rows = await nested.load(session, rows);
     }
@@ -199,6 +211,39 @@ final class RelationRef<T, R, F> {
       for (final parent in parents)
         _attach(parent, _slice(grouped[through.sourceValue(parent)] ?? <R>[])),
     ];
+  }
+
+  Future<List<R>> _query(
+    OrmSession session,
+    ColumnMeta lookupColumn,
+    Set<Object?> values,
+  ) async {
+    var query = EntityQuery<R>(
+      session,
+      target,
+    ).where(Field<Object?>(lookupColumn).inList(values));
+    for (final predicate in _where) {
+      query = query.where(predicate);
+    }
+    for (final order in _orderBy) {
+      query = query.orderBy(order);
+    }
+    return query.toList();
+  }
+
+  /// Splits lookup values so one `IN` list stays below the parameter limit.
+  ///
+  /// 500 keys per statement keeps the bound count far below PostgreSQL's
+  /// 65535 limit even when the relation adds its own predicates.
+  static Iterable<Set<Object?>> _chunk(
+    Set<Object?> values, {
+    int size = 500,
+  }) sync* {
+    final list = values.toList(growable: false);
+    for (var start = 0; start < list.length; start += size) {
+      final end = (start + size).clamp(0, list.length);
+      yield list.sublist(start, end).toSet();
+    }
   }
 
   List<R> _slice(List<R> rows) {

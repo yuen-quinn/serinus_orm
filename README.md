@@ -35,6 +35,8 @@ Implemented:
 - batched `insertMany` / `upsertMany` with a parameter budget
 - composite primary keys (table-level `PRIMARY KEY`, multi-column `findByPk`)
 - soft delete lifecycle: `softDelete()`, `restore()`, `forceDelete()`
+- composite cursors (`paginateAfter(keys: ...)`), composite join keys, chunked
+  relation loading
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -215,6 +217,26 @@ final rows = await query
 `belongsTo` join still compiles to `COUNT(*)`. Joins are not allowed on
 `update()` or `delete()`.
 
+## Composite keys in queries
+
+Cursors, joins and relation loading understand composite keys:
+
+```dart
+// Composite keyset pagination.
+final page = await Memberships.query().paginateAfter(
+  keys: [Memberships.fields.tenantId, Memberships.fields.id],
+  keyOf: (row) => [row.tenantId, row.id],
+  cursor: [tenantId, id],
+);
+
+// A relation between two composite-key entities links every key column.
+@HasMany()
+final List<Membership> memberships;
+```
+
+`localKeys` / `foreignKeys` on `@BelongsTo` / `@HasOne` / `@HasMany` override the
+inferred pairs. Relations load `IN` lists in chunks of 500 keys.
+
 ## Writes
 
 ### Optimistic locking
@@ -275,7 +297,8 @@ final membership = await Memberships.findByPk([tenantId, id]);
 ```
 
 `insertMany` and `upsertMany` align returned rows by the full key, so composite
-keys keep the input order.
+keys keep the input order. `paginateAfter` uses `keys: [...]` with a `List`
+cursor and compares lexicographically.
 
 ### Batch writes
 
