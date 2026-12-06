@@ -30,6 +30,7 @@ Implemented:
 - migration runner with history table
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo), nested includes
+- `@ManyToMany` join tables and relation counts (`withCount`)
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -117,6 +118,27 @@ Relations can be nested; each level is still one batch:
 final feed = await Users
     .include(Users.posts.include(Posts.author))
     .toList();
+```
+
+Many-to-many relations declare their join table once on the entity:
+
+```dart
+@ManyToMany(table: 'post_tags')
+final List<Tag> tags;
+
+final tags = await Posts.where((p) => p.id.eq(id)).include(Posts.tags).first();
+```
+
+Counts load as correlated subqueries, so no grouping or extra queries are
+needed:
+
+```dart
+final users = await Users.query().withCount(Users.posts).toList();
+
+final counts = await Users.query()
+    .withCount(Users.posts.where((p) => p.published.eq(true)), as: 'published')
+    .toCounts();
+// {User(...): {'published': 12}, ...}
 ```
 
 ## Joins

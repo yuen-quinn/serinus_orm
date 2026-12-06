@@ -13,8 +13,10 @@ final class SqlBuilder {
     SqlDialect? dialect,
     this.defaultQualifier,
     SqlBuilder? nestedIn,
+    bool quoteIdentifiers = true,
   }) : dialect = dialect ?? PostgresDialect.instance,
-       _nested = nestedIn;
+       _nested = nestedIn,
+       _quoteIdentifiers = quoteIdentifiers;
 
   /// When true, values are rendered as escaped literals instead of `$n`
   /// placeholders. PostgreSQL utility statements (DDL) do not accept bind
@@ -30,6 +32,9 @@ final class SqlBuilder {
   /// Outer builder used to share numbering with an embedded subquery.
   final SqlBuilder? _nested;
 
+  /// When false [quoteTable] expects an already quoted table name.
+  final bool _quoteIdentifiers;
+
   /// Default qualifier applied to columns that have none of their own.
   ///
   /// Joined queries set this to the base table alias so fields created without
@@ -37,8 +42,16 @@ final class SqlBuilder {
   /// carry their own qualifier, so a self-join stays unambiguous.
   final String? defaultQualifier;
 
+  /// Builder for a nested statement that shares this statement's numbering.
+  SqlBuilder nested() => SqlBuilder(
+    dialect: dialect,
+    defaultQualifier: defaultQualifier,
+    nestedIn: this,
+    quoteIdentifiers: false,
+  );
+
   String quoteTable(String table, {String? schema}) =>
-      dialect.quoteTable(table, schema: schema);
+      _quoteIdentifiers ? dialect.quoteTable(table, schema: schema) : table;
 
   /// Quotes [column], using [qualifier] or [defaultQualifier].
   String column(ColumnMeta column, {String? qualifier}) {

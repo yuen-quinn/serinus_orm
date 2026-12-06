@@ -16,6 +16,11 @@ abstract interface class EntityFields<F extends EntityFields<F>> {
 
   /// Returns a copy of this field set with [qualifier] applied.
   F withQualifier(String? qualifier);
+
+  /// Every column in this set, in declaration order.
+  ///
+  /// Used to project a joined entity without writing column names.
+  Map<String, String> get columnNames;
 }
 
 /// A typed entity column used to build predicates and assignments.

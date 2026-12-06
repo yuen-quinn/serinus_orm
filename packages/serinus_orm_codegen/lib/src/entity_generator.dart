@@ -132,6 +132,17 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '$fieldsClass(meta, qualifier: qualifier);',
     );
     buffer.writeln();
+    buffer.writeln('  @override');
+    buffer.writeln(
+      '  Map<String, String> get columnNames => const {',
+    );
+    for (final column in context.columns) {
+      buffer.writeln(
+        "        '${column.property}': '${column.name}',",
+      );
+    }
+    buffer.writeln('      };');
+    buffer.writeln();
     for (final column in context.columns) {
       buffer.writeln('  final Field<${column.dartType}> ${column.property};');
     }
@@ -394,6 +405,18 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
+      '  $queryName withCount<R, F>(\n'
+      '    RelationRef<$className, R, F> relation, {\n'
+      '    String? as,\n'
+      '  }) =>\n'
+      '      $queryName(_query.withCount(relation, as: as));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  Future<Map<$className, Map<String, int>>> toCounts() => _query.toCounts();',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  $queryName union(\n'
       '    SubquerySource other, {\n'
       '    SetOperator operator = SetOperator.union,\n'
@@ -452,6 +475,24 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       buffer.writeln(
         '    targetValue: (entity) => entity.${relation.targetValueProperty},',
       );
+      final through = relation.throughTable;
+      if (through != null) {
+        final sourceProperty =
+            relation.sourceKeyProperty ?? relation.parentValueProperty;
+        buffer.writeln('    through: ManyToManyMeta(');
+        buffer.writeln("      table: '${_escape(through)}',");
+        buffer.writeln("      alias: '${_escape(through)}',");
+        buffer.writeln(
+          "      sourceKey: '${_escape(relation.throughSourceKey!)}',",
+        );
+        buffer.writeln(
+          "      targetKey: '${_escape(relation.throughTargetKey!)}',",
+        );
+        buffer.writeln(
+          '      sourceValue: (entity) => entity.$sourceProperty,',
+        );
+        buffer.writeln('    ),');
+      }
       buffer.writeln('  );');
       buffer.writeln();
     }
@@ -753,7 +794,11 @@ final class _EntityContext {
       final hasMany = _annotation(field, 'HasMany');
       final hasOne = _annotation(field, 'HasOne');
       final belongsTo = _annotation(field, 'BelongsTo');
-      if (hasMany != null || hasOne != null || belongsTo != null) {
+      final manyToMany = _annotation(field, 'ManyToMany');
+      if (hasMany != null ||
+          hasOne != null ||
+          belongsTo != null ||
+          manyToMany != null) {
         relations.add(
           _relationFrom(
             field,
@@ -761,6 +806,7 @@ final class _EntityContext {
             hasMany: hasMany,
             hasOne: hasOne,
             belongsTo: belongsTo,
+            manyToMany: manyToMany,
           ),
         );
         continue;
@@ -858,16 +904,19 @@ final class _EntityContext {
     required DartObject? hasMany,
     required DartObject? hasOne,
     required DartObject? belongsTo,
+    required DartObject? manyToMany,
   }) {
-    final annotation = hasMany ?? hasOne ?? belongsTo!;
-    final kind = hasMany != null
+    final annotation = manyToMany ?? hasMany ?? hasOne ?? belongsTo!;
+    final kind = manyToMany != null
+        ? 'manyToMany'
+        : hasMany != null
         ? 'hasMany'
         : hasOne != null
         ? 'hasOne'
         : 'belongsTo';
     final reader = ConstantReader(annotation);
 
-    final targetType = hasMany != null
+    final targetType = hasMany != null || manyToMany != null
         ? (field.type is InterfaceType &&
                   (field.type as InterfaceType).typeArguments.isNotEmpty
               ? (field.type as InterfaceType).typeArguments.first
@@ -884,6 +933,17 @@ final class _EntityContext {
     final currentPk = _primaryKeyField(currentClass, field);
     final targetPk = _primaryKeyField(targetClass, field);
     final target = targetClass.displayName;
+
+    if (kind == 'manyToMany') {
+      return _manyToManyRelation(
+        field: field,
+        reader: reader,
+        currentClass: currentClass,
+        targetClass: targetClass,
+        currentPk: currentPk,
+        targetPk: targetPk,
+      );
+    }
 
     late final String foreignKey;
     late final String localKey;
@@ -932,6 +992,51 @@ final class _EntityContext {
       parentValueProperty: parentValueProperty,
       targetValueProperty: targetValueProperty,
       isList: kind == 'hasMany',
+    );
+  }
+
+  static _RelationSpec _manyToManyRelation({
+    required FieldElement field,
+    required ConstantReader reader,
+    required ClassElement currentClass,
+    required ClassElement targetClass,
+    required FieldElement currentPk,
+    required FieldElement targetPk,
+  }) {
+    final target = targetClass.displayName;
+    final table = reader.peek('table')?.stringValue;
+    if (table == null || table.trim().isEmpty) {
+      throw InvalidGenerationSourceError(
+        '@ManyToMany on ${field.displayName} needs an explicit table name.',
+        element: field,
+      );
+    }
+    final sourceKey =
+        reader.peek('sourceKey')?.stringValue ??
+        '${_snake(currentClass.displayName)}_id';
+    final targetKey =
+        reader.peek('targetKey')?.stringValue ??
+        '${_snake(targetClass.displayName)}_id';
+    final sourceProperty = reader.peek('sourceProperty')?.stringValue;
+    final targetProperty = reader.peek('targetProperty')?.stringValue;
+
+    return _RelationSpec(
+      kind: 'manyToMany',
+      property: field.displayName,
+      target: target,
+      targetMeta: '\$${target}Meta',
+      targetFieldsClass: '\$${target}Fields',
+      targetFields: '\$${_lowerFirst(target)}Fields',
+      foreignKey: targetKey,
+      localKey: sourceKey,
+      parentValueProperty: currentPk.displayName,
+      targetValueProperty: targetPk.displayName,
+      isList: true,
+      throughTable: table,
+      throughSourceKey: sourceKey,
+      throughTargetKey: targetKey,
+      sourceKeyProperty: sourceProperty,
+      targetKeyProperty: targetProperty,
     );
   }
 }
@@ -1088,6 +1193,11 @@ final class _RelationSpec {
     required this.parentValueProperty,
     required this.targetValueProperty,
     required this.isList,
+    this.throughTable,
+    this.throughSourceKey,
+    this.throughTargetKey,
+    this.sourceKeyProperty,
+    this.targetKeyProperty,
   });
 
   final String kind;
@@ -1101,6 +1211,15 @@ final class _RelationSpec {
   final String parentValueProperty;
   final String targetValueProperty;
   final bool isList;
+
+  /// Join table for a many-to-many relation.
+  final String? throughTable;
+  final String? throughSourceKey;
+  final String? throughTargetKey;
+
+  /// Property names on the entity used to populate the join keys.
+  final String? sourceKeyProperty;
+  final String? targetKeyProperty;
 }
 
 final class _IndexSpec {

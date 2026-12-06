@@ -197,3 +197,37 @@ final class BelongsTo {
 
   const BelongsTo({this.foreignKey, this.localKey});
 }
+
+/// Declares a many-to-many relation through a join table.
+///
+/// `@ManyToMany(table: 'post_tags') final List<Tag> tags;`
+///
+/// The join table holds `sourceKey` (referencing this entity) and `targetKey`
+/// (referencing the target entity). Column names are schema identifiers and
+/// only appear in generated code.
+final class ManyToMany {
+  /// Join table name.
+  final String table;
+
+  /// Column in [table] that references this entity. Defaults to
+  /// `<entity>_id`.
+  final String? sourceKey;
+
+  /// Column in [table] that references the target entity. Defaults to
+  /// `<target>_id`.
+  final String? targetKey;
+
+  /// Entity property whose value is written to [sourceKey] when adding links.
+  final String? sourceProperty;
+
+  /// Entity property read from the target when adding links.
+  final String? targetProperty;
+
+  const ManyToMany({
+    required this.table,
+    this.sourceKey,
+    this.targetKey,
+    this.sourceProperty,
+    this.targetProperty,
+  });
+}

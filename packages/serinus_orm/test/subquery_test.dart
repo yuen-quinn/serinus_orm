@@ -364,6 +364,68 @@ void main() {
     );
   });
 
+  group('many-to-many include', () {
+    test('loads targets through the join table in one query', () async {
+      session.enqueue(
+        DbResult(rows: [joinUserRow(1), joinUserRow(2)], affectedRows: 2),
+      );
+      session.enqueue(
+        DbResult(
+          rows: [
+            DbRow({...joinPostRow(11).values, '__through_user_id': 1}),
+            DbRow({...joinPostRow(12).values, '__through_user_id': 1}),
+            DbRow({...joinPostRow(21).values, '__through_user_id': 2}),
+          ],
+          affectedRows: 3,
+        ),
+      );
+
+      final users = await EntityQuery<JoinUser>(
+        session,
+        joinUserMeta,
+      ).include(userPostLikes).toList();
+
+      expect(session.calls, hasLength(2));
+      final sql = session.calls[1].sql;
+      expect(sql, contains('FROM "posts"'));
+      expect(
+        sql,
+        contains(
+          'INNER JOIN "post_likes" AS "post_likes" '
+          'ON "post_likes"."post_id" = "posts"."id"',
+        ),
+      );
+      expect(sql, contains('"posts"."id" IN (\$1, \$2)'));
+      expect(sql, contains('"post_likes"."user_id" AS "__through_user_id"'));
+      expect(users, hasLength(2));
+      expect(users[0].likedPosts.map((post) => post.id), [11, 12]);
+      expect(users[1].likedPosts.map((post) => post.id), [21]);
+      expect(session.calls[1].parameters, [1, 2]);
+    });
+  });
+
+  test('withCount renders a correlated count subquery', () {
+    final sql = EntityQuery<JoinUser>(
+      session,
+      joinUserMeta,
+    ).withCount(userPosts).toSql();
+
+    expect(
+      sql,
+      'SELECT *, (SELECT COUNT(*) FROM "posts" '
+      'WHERE "author_id" = "users"."id" AND TRUE) '
+      'AS "posts_count" FROM "users" WHERE "deleted_at" IS NULL',
+    );
+  });
+
+  test('withCount rejects many-to-many relations', () {
+    expect(
+      () =>
+          EntityQuery<JoinUser>(session, joinUserMeta).withCount(userPostLikes),
+      throwsA(isA<UnsupportedError>()),
+    );
+  });
+
   test('subqueries reject FOR UPDATE', () async {
     final locked = posts().forUpdate().project(
       joinPostFields,

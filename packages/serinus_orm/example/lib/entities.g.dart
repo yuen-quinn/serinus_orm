@@ -105,6 +105,17 @@ final class $UserFields implements EntityFields<$UserFields> {
   $UserFields withQualifier(String? qualifier) =>
       $UserFields(meta, qualifier: qualifier);
 
+  @override
+  Map<String, String> get columnNames => const {
+    'id': 'id',
+    'email': 'email',
+    'displayName': 'display_name',
+    'role': 'role',
+    'createdAt': 'created_at',
+    'updatedAt': 'updated_at',
+    'version': 'version',
+  };
+
   final Field<int> id;
   final Field<String> email;
   final Field<String> displayName;
@@ -247,6 +258,11 @@ final class UserQuery {
 
   UserQuery withCte(String name, CteSource subquery) =>
       UserQuery(_query.withCte(name, subquery));
+
+  UserQuery withCount<R, F>(RelationRef<User, R, F> relation, {String? as}) =>
+      UserQuery(_query.withCount(relation, as: as));
+
+  Future<Map<User, Map<String, int>>> toCounts() => _query.toCounts();
 
   UserQuery union(
     SubquerySource other, {
@@ -450,6 +466,16 @@ final class $PostFields implements EntityFields<$PostFields> {
   $PostFields withQualifier(String? qualifier) =>
       $PostFields(meta, qualifier: qualifier);
 
+  @override
+  Map<String, String> get columnNames => const {
+    'id': 'id',
+    'authorId': 'author_id',
+    'title': 'title',
+    'body': 'body',
+    'published': 'published',
+    'createdAt': 'created_at',
+  };
+
   final Field<int> id;
   final Field<int> authorId;
   final Field<String> title;
@@ -594,6 +620,11 @@ final class PostQuery {
 
   PostQuery withCte(String name, CteSource subquery) =>
       PostQuery(_query.withCte(name, subquery));
+
+  PostQuery withCount<R, F>(RelationRef<Post, R, F> relation, {String? as}) =>
+      PostQuery(_query.withCount(relation, as: as));
+
+  Future<Map<Post, Map<String, int>>> toCounts() => _query.toCounts();
 
   PostQuery union(
     SubquerySource other, {

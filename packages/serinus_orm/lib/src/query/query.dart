@@ -9,5 +9,6 @@ export 'predicate.dart';
 export 'query_plan.dart';
 export 'typed_query.dart';
 export 'relation.dart';
+export 'relation_count.dart';
 export 'selection.dart';
 export 'window.dart';

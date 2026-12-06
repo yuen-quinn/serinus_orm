@@ -105,6 +105,23 @@ final class QuerySpec<T> {
   String joinClause(SqlBuilder builder) {
     final buffer = StringBuffer();
     for (final join in joins) {
+      final through = join.through;
+      if (through != null) {
+        buffer
+          ..write(' ${join.type.sql} ')
+          ..write(builder.dialect.quoteTable(through.table))
+          ..write(' AS ')
+          ..write(builder.dialect.quoteIdentifier(through.alias))
+          ..write(' ON ')
+          ..write(builder.dialect.quoteColumn(through.targetKey,
+              qualifier: through.alias))
+          ..write(' = ')
+          ..write(builder.dialect.quoteColumn(
+            join.target.primaryKey.name,
+            qualifier: baseQualifier,
+          ));
+        continue;
+      }
       buffer
         ..write(' ${join.type.sql} ')
         ..write(

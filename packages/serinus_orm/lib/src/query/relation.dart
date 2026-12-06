@@ -2,7 +2,10 @@ import '../metadata/metadata.dart';
 import '../runtime/orm_session.dart';
 import 'entity_query.dart';
 import 'field.dart';
+import 'many_to_many.dart';
 import 'predicate.dart';
+
+export 'many_to_many.dart';
 
 /// A typed relation that can be loaded with [EntityQuery.include].
 ///
@@ -24,11 +27,13 @@ final class RelationRef<T, R, F> {
     int? limit,
     int? offset,
     List<RelationRef<R, dynamic, dynamic>> includes = const [],
+    ManyToManyMeta? through,
   }) : _where = where,
        _orderBy = orderBy,
        _limit = limit,
        _offset = offset,
-       _includes = includes;
+       _includes = includes,
+       _through = through;
 
   final EntityMeta<T> parent;
   final EntityMeta<R> target;
@@ -40,11 +45,20 @@ final class RelationRef<T, R, F> {
   final Object? Function(T parent) localValue;
   final Object? Function(R target) targetValue;
 
+  /// Filters applied when this relation is loaded or counted.
+  List<Predicate> get filters => _where;
+
   final List<Predicate> _where;
   final List<OrderBy> _orderBy;
   final int? _limit;
   final int? _offset;
   final List<RelationRef<R, dynamic, dynamic>> _includes;
+
+  /// Join table for a many-to-many relation.
+  final ManyToManyMeta? _through;
+
+  /// True when this relation resolves through a join table.
+  bool get isManyToMany => _through != null;
 
   /// Returns [fields] qualified with [qualifier] when the generated field set
   /// supports it.
@@ -95,12 +109,18 @@ final class RelationRef<T, R, F> {
       limit: limit ?? _limit,
       offset: offset ?? _offset,
       includes: includes ?? _includes,
+      through: _through,
     );
   }
 
   /// Loads this relation for [parents] and returns updated parent copies.
   Future<List<T>> load(OrmSession session, List<T> parents) async {
     if (parents.isEmpty) return parents;
+
+    final through = _through;
+    if (through != null) {
+      return _loadThrough(session, parents, through);
+    }
 
     final values = <Object?>{for (final parent in parents) ?localValue(parent)};
     if (values.isEmpty) return parents;
@@ -133,6 +153,51 @@ final class RelationRef<T, R, F> {
     return [
       for (final parent in parents)
         _attach(parent, _slice(grouped[localValue(parent)] ?? <R>[])),
+    ];
+  }
+
+  /// Loads a many-to-many relation with one join query.
+  ///
+  /// The join table columns are projected next to the target columns as
+  /// `__through_<column>`, so each target is grouped under its parent without
+  /// a second round trip.
+  Future<List<T>> _loadThrough(
+    OrmSession session,
+    List<T> parents,
+    ManyToManyMeta through,
+  ) async {
+    final values = <Object?>{for (final parent in parents) ?localValue(parent)};
+    if (values.isEmpty) return parents;
+
+    final linkValues = <Object?>{
+      for (final parent in parents) ?through.sourceValue(parent),
+    };
+    if (linkValues.isEmpty) return parents;
+
+    final targetFields = fields as EntityFields?;
+
+    var query = EntityQuery<R>(session, target, fieldsSetter: (receive) {
+      final targetFields = fields;
+      if (targetFields != null) receive(targetFields);
+    }).joinThrough(through, values);
+    for (final predicate in _where) {
+      query = query.where(predicate);
+    }
+    for (final order in _orderBy) {
+      query = query.orderBy(order);
+    }
+
+    final rows = await query.projectThrough(through, targetFields).toList();
+    final grouped = <Object?, List<R>>{};
+    for (final row in rows) {
+      final link = row['__through_${through.sourceKey}'];
+      final entity = target.fromRow(row);
+      grouped.putIfAbsent(link, () => <R>[]).add(entity);
+    }
+
+    return [
+      for (final parent in parents)
+        _attach(parent, _slice(grouped[through.sourceValue(parent)] ?? <R>[])),
     ];
   }
 

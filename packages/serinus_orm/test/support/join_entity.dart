@@ -6,12 +6,24 @@ final class JoinUser {
     required this.email,
     required this.role,
     this.deletedAt,
+    this.likedPosts = const [],
   });
 
   final int id;
   final String email;
   final String role;
   final DateTime? deletedAt;
+
+  /// Populated by `include(userPostLikes)`.
+  final List<JoinPost> likedPosts;
+
+  JoinUser withPosts(List<Object?> posts) => JoinUser(
+    id: id,
+    email: email,
+    role: role,
+    deletedAt: deletedAt,
+    likedPosts: posts.cast<JoinPost>(),
+  );
 }
 
 final class JoinPost {
@@ -57,6 +69,8 @@ final EntityMeta<JoinUser> joinUserMeta = EntityMeta<JoinUser>(
     role: row.getString('role'),
     deletedAt: row.getDateTimeOrNull('deleted_at'),
   ),
+  applyRelations: (user, relations) =>
+      user.withPosts(relations['likedPosts'] as List<Object?>? ?? const []),
 );
 
 final EntityMeta<JoinPost> joinPostMeta = EntityMeta<JoinPost>(
@@ -118,6 +132,14 @@ final class JoinUserFields implements EntityFields<JoinUserFields> {
   @override
   JoinUserFields withQualifier(String? qualifier) =>
       JoinUserFields(meta, qualifier: qualifier);
+
+  @override
+  Map<String, String> get columnNames => const {
+    'id': 'id',
+    'email': 'email',
+    'role': 'role',
+    'deletedAt': 'deleted_at',
+  };
 }
 
 final class JoinPostFields implements EntityFields<JoinPostFields> {
@@ -143,6 +165,15 @@ final class JoinPostFields implements EntityFields<JoinPostFields> {
   @override
   JoinPostFields withQualifier(String? qualifier) =>
       JoinPostFields(meta, qualifier: qualifier);
+
+  @override
+  Map<String, String> get columnNames => const {
+    'id': 'id',
+    'authorId': 'author_id',
+    'title': 'title',
+    'published': 'published',
+    'createdAt': 'created_at',
+  };
 }
 
 final JoinUserFields joinUserFields = JoinUserFields(joinUserMeta);
@@ -186,3 +217,25 @@ DbRow joinUserRow(int id) => DbRow({
   'role': 'admin',
   'deleted_at': null,
 });
+
+/// Join table metadata used to exercise many-to-many loading.
+final userPostLikesThrough = ManyToManyMeta(
+  table: 'post_likes',
+  alias: 'post_likes',
+  sourceKey: 'user_id',
+  targetKey: 'post_id',
+  sourceValue: (parent) => (parent as JoinUser).id,
+);
+
+final userPostLikes = RelationRef<JoinUser, JoinPost, JoinPostFields>(
+  parent: joinUserMeta,
+  target: joinPostMeta,
+  fields: joinPostFields,
+  kind: RelationKind.hasMany,
+  property: 'likedPosts',
+  localKey: 'id',
+  foreignKey: 'id',
+  localValue: (user) => user.id,
+  targetValue: (post) => post.id,
+  through: userPostLikesThrough,
+);

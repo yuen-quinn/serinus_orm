@@ -7,7 +7,8 @@ import 'page.dart';
 import 'predicate.dart';
 import 'query_plan.dart';
 import 'query_spec.dart';
-import 'relation.dart';
+import 'relation.dart' show ManyToManyMeta, RelationRef;
+import 'relation_count.dart';
 import 'select_compiler.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -35,9 +36,9 @@ final class JoinSpec {
     required this.type,
     required this.on,
     required this.fields,
-  });
+  }) : through = null;
 
-  final RelationRef<dynamic, dynamic, dynamic> relation;
+  final RelationRef<dynamic, dynamic, dynamic>? relation;
   final EntityMeta<dynamic> target;
   final String alias;
   final JoinType type;
@@ -45,6 +46,17 @@ final class JoinSpec {
 
   /// Qualified typed fields for [target].
   final dynamic fields;
+
+  /// Join table for a many-to-many relation, when [relation] is null.
+  final ManyToManyMeta? through;
+
+  /// Builds a join-table `INNER JOIN` for a many-to-many relation.
+  JoinSpec.through({required ManyToManyMeta this.through, required this.target})
+    : relation = null,
+      alias = through.alias,
+      type = JoinType.inner,
+      on = const [],
+      fields = null;
 }
 
 /// A lazy query over one entity table.
@@ -67,8 +79,10 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     List<Cte> ctes = const [],
     List<SetOperation> setOperations = const [],
     Selection? output,
+    List<RelationCount> relationCounts = const [],
     void Function(void Function(dynamic fields) receive)? fieldsSetter,
-  }) : _fieldsSetter = fieldsSetter,
+  }) : _relationCounts = relationCounts,
+       _fieldsSetter = fieldsSetter,
        _spec = QuerySpec<T>(
          session: session,
          meta: meta,
@@ -101,6 +115,9 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
 
   final QuerySpec<T> _spec;
   final List<RelationRef<T, dynamic, dynamic>> _includes;
+
+  /// Correlated `COUNT` subqueries selected next to the entity columns.
+  final List<RelationCount> _relationCounts;
 
   /// Installs the typed field set, so [select] works from a plain query.
   ///
@@ -166,6 +183,52 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     return _withSpec(
       _spec.copyWith(distinctOn: fields.map((field) => field.ref).toList()),
     );
+  }
+
+  /// Selects how many related rows each entity has.
+  ///
+  /// The count is a correlated subquery, so it works without grouping and
+  /// respects the relation's own filters. The value is returned as
+  /// `"<as>_count"`.
+  ///
+  /// ```dart
+  /// final users = await Users.query()
+  ///     .withCount(Users.posts)
+  ///     .toList();
+  /// final counts = await Users.query().withCount(Users.posts).toCounts();
+  /// ```
+  EntityQuery<T> withCount<R, F>(RelationRef<T, R, F> relation, {String? as}) {
+    if (relation.isManyToMany) {
+      throw UnsupportedError('withCount does not support many-to-many relations');
+    }
+    final name = as ?? relation.property;
+    if (_relationCounts.any((count) => count.alias == '${name}_count')) {
+      throw ArgumentError.value(name, 'as', 'A count with this name exists');
+    }
+    return _copyWith(
+      relationCounts: [
+        ..._relationCounts,
+        RelationCount(relation, '${name}_count'),
+      ],
+    );
+  }
+
+  /// Returns the `withCount` values keyed by entity.
+  ///
+  /// Only rows that declared at least one count are present.
+  Future<Map<T, Map<String, int>>> toCounts() async {
+    if (_relationCounts.isEmpty) {
+      throw StateError('toCounts() needs at least one withCount(...) call');
+    }
+    final plan = toQueryPlan();
+    final result = await session.execute(plan.sql, parameters: plan.parameters);
+    return {
+      for (final row in result.rows)
+        meta.fromRow(row): {
+          for (final count in _relationCounts)
+            count.property: row.getInt(count.alias),
+        },
+    };
   }
 
   /// Selects distinct base rows.
@@ -307,6 +370,7 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
   EntityQuery<T> _copyWith({
     QuerySpec<T>? spec,
     List<RelationRef<T, dynamic, dynamic>>? includes,
+    List<RelationCount>? relationCounts,
   }) {
     final next = spec ?? _spec;
     return EntityQuery<T>(
@@ -327,6 +391,7 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
       ctes: next.ctes,
       setOperations: next.setOperations,
       output: next.output,
+      relationCounts: relationCounts ?? _relationCounts,
       fieldsSetter: _fieldsSetter,
     );
   }
@@ -391,6 +456,40 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     setter((fields) => captured = fields);
     final fields = captured as F;
     return ProjectedQuery<T, F>(this, fields, selections(fields));
+  }
+
+  /// Adds the join-table `INNER JOIN` used by a many-to-many relation.
+  EntityQuery<T> joinThrough(ManyToManyMeta through, Set<Object?> values) {
+    final targetMeta = meta;
+    return _withSpec(
+      _spec.copyWith(
+        joins: [
+          ..._spec.joins,
+          JoinSpec.through(through: through, target: targetMeta),
+        ],
+      ),
+    ).where(Field<Object?>(targetMeta.primaryKey).inList(values));
+  }
+
+  /// Projects the target columns plus the join key as `__through_*`.
+  ProjectedQuery<T, F> projectThrough<F>(
+    ManyToManyMeta through,
+    EntityFields<dynamic>? fields,
+  ) {
+    final typed = fields;
+    final selections = <Selection>[
+      if (typed == null)
+        for (final column in meta.columns)
+          Field<Object?>(column).named(column.name)
+      else
+        for (final entry in typed.columnNames.entries)
+          Field<Object?>(meta.column(entry.value)).named(entry.value),
+      ColumnSelection(
+        ColumnRef(through.sourceKey, qualifier: through.alias),
+        '${through.prefix}${through.sourceKey}',
+      ),
+    ];
+    return ProjectedQuery<T, F>(this, fields as F, selections);
   }
 
   /// Compiles the row query for `WITH name AS (...)`.
@@ -547,6 +646,7 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     for (final join in _spec.joins) {
       if (join.type != JoinType.inner) return false;
       final relation = join.relation;
+      if (relation == null) return false;
       if (relation.kind == RelationKind.hasMany) return false;
       if (relation.kind == RelationKind.hasOne) continue;
       final uniqueTarget = relation.target.columns.any(
@@ -670,7 +770,14 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
   String _targetSql(SqlBuilder builder) {
     final output = _spec.output;
     if (output != null) return output.compile(builder);
-    return _spec.qualifiesBase ? _spec.baseStar(builder) : '*';
+    final base = _spec.qualifiesBase ? _spec.baseStar(builder) : '*';
+    if (_relationCounts.isEmpty) return base;
+    final counts = [
+      for (final count in _relationCounts)
+        '${count.compile(builder)} '
+            'AS ${builder.dialect.quoteIdentifier(count.alias)}',
+    ];
+    return [base, ...counts].join(', ');
   }
 
   void _rejectMutationsWithJoins(String operation) {
