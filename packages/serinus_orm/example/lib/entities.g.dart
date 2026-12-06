@@ -269,8 +269,11 @@ final class UserQuery {
     SetOperator operator = SetOperator.union,
   }) => UserQuery(_query.union(other, operator: operator));
 
-  Future<int> update(List<Assignment> Function($UserFields) assignments) =>
-      _query.update(assignments($userFields));
+  Future<int> update(
+    List<Assignment> Function($UserFields) assignments, {
+    Object? expectedVersion,
+  }) =>
+      _query.update(assignments($userFields), expectedVersion: expectedVersion);
 }
 
 final class Users {
@@ -347,8 +350,10 @@ final class Users {
 
   static Future<User> insert(UserInsert values) => _repository.insert(values);
 
-  static Future<List<User>> insertMany(List<UserInsert> values) =>
-      _repository.insertMany(values);
+  static Future<List<User>> insertMany(
+    List<UserInsert> values, {
+    int maxParameters = 30000,
+  }) => _repository.insertMany(values, maxParameters: maxParameters);
 
   static Future<User?> upsert(
     UserInsert values, {
@@ -360,6 +365,20 @@ final class Users {
     conflictColumns: conflictColumns,
     updateColumns: updateColumns,
     updateAll: updateAll,
+  );
+
+  static Future<List<User>> upsertMany(
+    List<UserInsert> values, {
+    required List<String> conflictColumns,
+    List<String> updateColumns = const [],
+    bool updateAll = false,
+    int maxParameters = 30000,
+  }) => _repository.upsertMany(
+    values,
+    conflictColumns: conflictColumns,
+    updateColumns: updateColumns,
+    updateAll: updateAll,
+    maxParameters: maxParameters,
   );
 
   static ProjectedQuery<User, $UserFields> select(
@@ -631,8 +650,11 @@ final class PostQuery {
     SetOperator operator = SetOperator.union,
   }) => PostQuery(_query.union(other, operator: operator));
 
-  Future<int> update(List<Assignment> Function($PostFields) assignments) =>
-      _query.update(assignments($postFields));
+  Future<int> update(
+    List<Assignment> Function($PostFields) assignments, {
+    Object? expectedVersion,
+  }) =>
+      _query.update(assignments($postFields), expectedVersion: expectedVersion);
 }
 
 final class Posts {
@@ -709,8 +731,10 @@ final class Posts {
 
   static Future<Post> insert(PostInsert values) => _repository.insert(values);
 
-  static Future<List<Post>> insertMany(List<PostInsert> values) =>
-      _repository.insertMany(values);
+  static Future<List<Post>> insertMany(
+    List<PostInsert> values, {
+    int maxParameters = 30000,
+  }) => _repository.insertMany(values, maxParameters: maxParameters);
 
   static Future<Post?> upsert(
     PostInsert values, {
@@ -722,6 +746,20 @@ final class Posts {
     conflictColumns: conflictColumns,
     updateColumns: updateColumns,
     updateAll: updateAll,
+  );
+
+  static Future<List<Post>> upsertMany(
+    List<PostInsert> values, {
+    required List<String> conflictColumns,
+    List<String> updateColumns = const [],
+    bool updateAll = false,
+    int maxParameters = 30000,
+  }) => _repository.upsertMany(
+    values,
+    conflictColumns: conflictColumns,
+    updateColumns: updateColumns,
+    updateAll: updateAll,
+    maxParameters: maxParameters,
   );
 
   static ProjectedQuery<Post, $PostFields> select(

@@ -425,8 +425,14 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
-      '  Future<int> update(List<Assignment> Function($fieldsClass) assignments) =>\n'
-      '      _query.update(assignments($fieldsInstance));',
+      '  Future<int> update(\n'
+      '    List<Assignment> Function($fieldsClass) assignments, {\n'
+      '    Object? expectedVersion,\n'
+      '  }) =>\n'
+      '      _query.update(\n'
+      '        assignments($fieldsInstance),\n'
+      '        expectedVersion: expectedVersion,\n'
+      '      );',
     );
     buffer.writeln('}');
     buffer.writeln();
@@ -572,8 +578,11 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
-      '  static Future<List<$className>> insertMany('
-      'List<$insertName> values) => _repository.insertMany(values);',
+      '  static Future<List<$className>> insertMany(\n'
+      '    List<$insertName> values, {\n'
+      '    int maxParameters = 30000,\n'
+      '  }) =>\n'
+      '      _repository.insertMany(values, maxParameters: maxParameters);',
     );
     buffer.writeln();
     buffer.writeln(
@@ -588,6 +597,23 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '        conflictColumns: conflictColumns,\n'
       '        updateColumns: updateColumns,\n'
       '        updateAll: updateAll,\n'
+      '      );',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static Future<List<$className>> upsertMany(\n'
+      '    List<$insertName> values, {\n'
+      '    required List<String> conflictColumns,\n'
+      '    List<String> updateColumns = const [],\n'
+      '    bool updateAll = false,\n'
+      '    int maxParameters = 30000,\n'
+      '  }) =>\n'
+      '      _repository.upsertMany(\n'
+      '        values,\n'
+      '        conflictColumns: conflictColumns,\n'
+      '        updateColumns: updateColumns,\n'
+      '        updateAll: updateAll,\n'
+      '        maxParameters: maxParameters,\n'
       '      );',
     );
     buffer.writeln();

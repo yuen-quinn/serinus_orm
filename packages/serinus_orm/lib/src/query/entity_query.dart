@@ -663,7 +663,16 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
   ///
   /// `updated_at` is refreshed automatically and `version` is incremented for
   /// entities that declare those columns.
-  Future<int> update(List<Assignment> assignments) async {
+  /// Applies the assignments and returns the number of affected rows.
+  ///
+  /// When [expectedVersion] is set the update is an optimistic-lock write: the
+  /// version column is filtered with `WHERE version = expectedVersion` and
+  /// refreshed only when the row still holds that version. A mismatch throws
+  /// [OrmConflictError] instead of silently overwriting a newer row.
+  Future<int> update(
+    List<Assignment> assignments, {
+    Object? expectedVersion,
+  }) async {
     _rejectMutationsWithJoins('update');
     if (assignments.isEmpty) {
       throw ArgumentError.value(assignments, 'assignments', 'Cannot be empty');
@@ -705,18 +714,45 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     }
 
     final versionColumn = meta.versionColumn;
+    final lockVersion = expectedVersion != null;
+    if (lockVersion) {
+      if (versionColumn == null) {
+        throw StateError(
+          'expectedVersion requires a @Version column on ${meta.type}',
+        );
+      }
+      if (assigned.contains(versionColumn.name)) {
+        throw ArgumentError.value(
+          assignments,
+          'assignments',
+          'Do not assign ${versionColumn.property} together with '
+          'expectedVersion',
+        );
+      }
+    }
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
+      final quoted = builder.column(versionColumn);
       sets.add(
-        '${builder.column(versionColumn)} = '
-        '${builder.column(versionColumn)} + 1',
+        lockVersion
+            ? '$quoted = ${builder.bind(expectedVersion)}::int + 1'
+            : '$quoted = $quoted + 1',
       );
     }
 
     // Mutations reject aliases above, so the base table is never aliased.
+    var where = _spec.compileWhere(builder);
+    if (lockVersion) {
+      final quoted = builder.column(versionColumn!);
+      where = '($where) AND $quoted = ${builder.bind(expectedVersion)}';
+    }
     final sql =
-        'UPDATE ${_spec.table()} SET ${sets.join(', ')} '
-        'WHERE ${_spec.compileWhere(builder)}';
+        'UPDATE ${_spec.table()} SET ${sets.join(', ')} WHERE $where';
     final result = await session.execute(sql, parameters: builder.parameters);
+    if (lockVersion && result.affectedRows == 0) {
+      throw OrmConflictError(
+        '$meta.type row version $expectedVersion is stale or missing',
+      );
+    }
     return result.affectedRows;
   }
 

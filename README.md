@@ -31,6 +31,8 @@ Implemented:
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo), nested includes
 - `@ManyToMany` join tables and relation counts (`withCount`)
+- optimistic locking with `expectedVersion` and `OrmConflictError`
+- batched `insertMany` / `upsertMany` with a parameter budget
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -210,6 +212,51 @@ final rows = await query
 `COUNT(DISTINCT base.id)` only when a join could repeat base rows, so a
 `belongsTo` join still compiles to `COUNT(*)`. Joins are not allowed on
 `update()` or `delete()`.
+
+## Writes
+
+### Optimistic locking
+
+`update(assignments, expectedVersion: n)` filters on the `@Version` column and
+refreshes it in the same statement. A stale version throws `OrmConflictError`
+instead of overwriting a newer row.
+
+```dart
+try {
+  await Posts.where((p) => p.id.eq(id)).update(
+    (p) => [p.title.set('New title')],
+    expectedVersion: post.version,
+  );
+} on OrmConflictError {
+  // Someone else updated the row first; reload and retry.
+}
+```
+
+The version column must use `@Version`, and assigning it directly together with
+`expectedVersion` is rejected.
+
+### Batch writes
+
+`insertMany` and `upsertMany` send one multi-row statement per identical column
+set and split it when the bound-parameter count would exceed `maxParameters`
+(default 30000, comfortably below PostgreSQL's 65535 limit).
+
+```dart
+final inserted = await Users.insertMany([
+  UserInsert(email: 'a@example.com', displayName: 'A', role: Role.user),
+  UserInsert(email: 'b@example.com', displayName: 'B', role: Role.user),
+]);
+
+final upserted = await Users.upsertMany(
+  rows,
+  conflictColumns: ['email'],
+  updateAll: true,
+);
+```
+
+Rows with different nullable columns form separate groups so every statement
+keeps a consistent column list. `upsertMany` omits rows skipped by
+`DO NOTHING`.
 
 ## Subqueries, CTEs and typed results
 

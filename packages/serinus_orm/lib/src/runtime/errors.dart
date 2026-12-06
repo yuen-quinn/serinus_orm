@@ -48,6 +48,13 @@ final class OrmUnsafeMutationError extends OrmError {
   const OrmUnsafeMutationError(super.message);
 }
 
+/// Thrown when an optimistic-lock update matched no row.
+///
+/// The entity version changed between the read and the write.
+final class OrmConflictError extends OrmError {
+  const OrmConflictError(super.message);
+}
+
 /// Thrown when a migration cannot be resolved or applied.
 final class MigrationError extends OrmError {
   const MigrationError(super.message);
