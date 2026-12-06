@@ -31,6 +31,9 @@ Implemented:
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo)
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
+- dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
+- `toSql()` / `toQueryPlan()` for inspecting compiled SQL
+- optional SQL logging with elapsed time (`logQueries`, `queryLogger`)
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
@@ -54,6 +57,31 @@ final users = await Users
 
 final created = await Users.insert(
   UserInsert(email: 'alex@example.com', displayName: 'Alex'),
+);
+```
+
+## Inspecting SQL and logging
+
+Queries compile without executing, so you can inspect, log or cache the SQL:
+
+```dart
+final query = Users.where((u) => u.email.ilike('%@example.com'));
+
+print(query.toSql());                 // SELECT * FROM "users" WHERE ...
+final plan = query.toQueryPlan();     // sql + bound parameters
+
+final page = await query.paginate(page: 1, pageSize: 20);
+```
+
+Log every statement by setting `logQueries`, or pass a custom `queryLogger`:
+
+```dart
+final config = OrmConfig.postgresFromUrl(
+  env.databaseUrl,
+  logQueries: true,
+  queryLogger: (sql, parameters, elapsed) {
+    logger.debug('${elapsed.inMicroseconds}us $sql');
+  },
 );
 ```
 

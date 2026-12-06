@@ -3,6 +3,7 @@ import '../runtime/errors.dart';
 import '../runtime/orm_context.dart';
 import 'entity_query.dart';
 import 'field.dart';
+import 'query_plan.dart';
 import 'sql_builder.dart';
 
 /// Table-level operations shared by generated static gateways.
@@ -19,10 +20,17 @@ final class EntityRepository<T> {
 
   Future<T> insert(InsertValues values) async {
     final session = OrmContext.session;
-    final row = await meta.prepareInsert(
-      values.toColumnValues(),
-      session.ids,
-    );
+    final row = await meta.prepareInsert(values.toColumnValues(), session.ids);
+    final plan = _insertPlan(row);
+
+    final result = await session.execute(plan.sql, parameters: plan.parameters);
+    if (result.rows.isEmpty) {
+      throw OrmMappingError('Insert into ${meta.table} returned no row');
+    }
+    return meta.fromRow(result.rows.first);
+  }
+
+  QueryPlan _insertPlan(Map<String, Object?> row) {
     _validateInsert(row);
     _encodeRow(row);
 
@@ -36,16 +44,8 @@ final class EntityRepository<T> {
         'INSERT INTO ${_table()} '
         '(${columns.map(quoteColumn).join(', ')}) '
         'VALUES (${placeholders.join(', ')}) '
-        'RETURNING *';
-
-    final result = await session.execute(
-      sql,
-      parameters: builder.parameters,
-    );
-    if (result.rows.isEmpty) {
-      throw OrmMappingError('Insert into ${meta.table} returned no row');
-    }
-    return meta.fromRow(result.rows.first);
+        '${builder.dialect.returning('*')}';
+    return QueryPlan(sql, List.unmodifiable(builder.parameters));
   }
 
   /// Inserts a row and applies `ON CONFLICT`.
@@ -70,10 +70,7 @@ final class EntityRepository<T> {
     }
 
     final session = OrmContext.session;
-    final row = await meta.prepareInsert(
-      values.toColumnValues(),
-      session.ids,
-    );
+    final row = await meta.prepareInsert(values.toColumnValues(), session.ids);
     _validateInsert(row);
     _encodeRow(row);
 
@@ -81,13 +78,13 @@ final class EntityRepository<T> {
     final conflicts = conflictColumns.map(_columnName).toSet();
     final targets = updateAll
         ? columns
-            .where((name) {
-              final column = meta.column(name);
-              return !conflicts.contains(name) &&
-                  !column.primaryKey &&
-                  !column.createdAt;
-            })
-            .toList(growable: false)
+              .where((name) {
+                final column = meta.column(name);
+                return !conflicts.contains(name) &&
+                    !column.primaryKey &&
+                    !column.createdAt;
+              })
+              .toList(growable: false)
         : updateColumns.map(_columnName).toList(growable: false);
 
     final builder = SqlBuilder();
@@ -110,20 +107,14 @@ final class EntityRepository<T> {
         '$suffix '
         'RETURNING *';
 
-    final result = await session.execute(
-      sql,
-      parameters: builder.parameters,
-    );
+    final result = await session.execute(sql, parameters: builder.parameters);
     if (result.rows.isEmpty) return null;
     return meta.fromRow(result.rows.first);
   }
 
   void _encodeRow(Map<String, Object?> row) {
     for (final entry in row.entries.toList(growable: false)) {
-      row[entry.key] = encodeColumnValue(
-        meta.column(entry.key),
-        entry.value,
-      );
+      row[entry.key] = encodeColumnValue(meta.column(entry.key), entry.value);
     }
   }
 
@@ -179,10 +170,7 @@ final class EntityRepository<T> {
         'VALUES ${valueGroups.join(', ')} '
         'RETURNING *';
 
-    final result = await session.execute(
-      sql,
-      parameters: builder.parameters,
-    );
+    final result = await session.execute(sql, parameters: builder.parameters);
     return [for (final row in result.rows) meta.fromRow(row)];
   }
 

@@ -1,9 +1,12 @@
+import '../dialect/dialect_registry.dart';
+import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
 import 'field.dart';
 import 'page.dart';
 import 'predicate.dart';
+import 'query_plan.dart';
 import 'relation.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -279,18 +282,28 @@ final class EntityQuery<T> {
     );
   }
 
+  /// Compiles this query without executing it.
+  QueryPlan toQueryPlan({int? limitOverride}) {
+    final builder = SqlBuilder(dialect: _dialect);
+    return QueryPlan(
+      _selectSql(builder, limitOverride: limitOverride),
+      List.unmodifiable(builder.parameters),
+    );
+  }
+
+  /// Compiled SQL for this query.
+  String toSql() => toQueryPlan().sql;
+
   Future<List<T>> toList() async {
-    final builder = SqlBuilder();
-    final sql = _selectSql(builder);
-    final result = await session.execute(sql, parameters: builder.parameters);
+    final plan = toQueryPlan();
+    final result = await session.execute(plan.sql, parameters: plan.parameters);
     final rows = [for (final row in result.rows) meta.fromRow(row)];
     return _applyIncludes(rows);
   }
 
   Future<T?> firstOrNull() async {
-    final builder = SqlBuilder();
-    final sql = _selectSql(builder, limitOverride: 1);
-    final result = await session.execute(sql, parameters: builder.parameters);
+    final plan = toQueryPlan(limitOverride: 1);
+    final result = await session.execute(plan.sql, parameters: plan.parameters);
     if (result.rows.isEmpty) return null;
     final rows = await _applyIncludes([meta.fromRow(result.rows.first)]);
     return rows.firstOrNull;
@@ -378,20 +391,23 @@ final class EntityQuery<T> {
   }
 
   Future<int> count() async {
-    final builder = SqlBuilder();
+    final builder = SqlBuilder(dialect: _dialect);
     _configureBuilder(builder);
+    final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
-    if (_joins.isEmpty) {
+    if (_swappable) {
+      // A join does not change the number of base rows when it is a
+      // primary-key lookup, so COUNT(*) is enough.
       buffer.write('COUNT(*)');
     } else {
       buffer.write(
-        'COUNT(DISTINCT ${_baseQualifierSql()}'
-        '.${quoteIdentifier(meta.primaryKey.name)})',
+        'COUNT(DISTINCT ${_baseQualifierSql(dialect)}'
+        '.${dialect.quoteIdentifier(meta.primaryKey.name)})',
       );
     }
     buffer
       ..write(' AS "count" FROM ')
-      ..write(_fromTable())
+      ..write(_fromTable(dialect))
       ..write(_joinClause(builder));
     final where = _compileWhere(builder);
     if (where != null) buffer.write(' WHERE $where');
@@ -404,20 +420,39 @@ final class EntityQuery<T> {
   }
 
   Future<bool> exists() async {
-    final builder = SqlBuilder();
+    final builder = SqlBuilder(dialect: _dialect);
     _configureBuilder(builder);
     final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')
-      ..write(_fromTable())
+      ..write(_fromTable(builder.dialect))
       ..write(_joinClause(builder));
     final where = _compileWhere(builder);
     if (where != null) buffer.write(' WHERE $where');
-    buffer.write(' LIMIT 1');
+    buffer.write(builder.dialect.limitOffset(limit: 1));
 
     final result = await session.execute(
       buffer.toString(),
       parameters: builder.parameters,
     );
     return result.rows.isNotEmpty;
+  }
+
+  /// True when joining cannot multiply rows: no join, or every join is an
+  /// inner `belongsTo` / `hasOne` join on a unique target column.
+  bool get _swappable {
+    if (_joins.isEmpty) return true;
+    for (final join in _joins) {
+      if (join.type != JoinType.inner) return false;
+      final relation = join.relation;
+      if (relation.kind == RelationKind.hasMany) return false;
+      if (relation.kind == RelationKind.hasOne) continue;
+      final uniqueTarget = relation.target.columns.any(
+        (column) =>
+            column.name == relation.localKey &&
+            (column.primaryKey || column.unique),
+      );
+      if (!uniqueTarget) return false;
+    }
+    return true;
   }
 
   /// Applies the assignments and returns the number of affected rows.
@@ -435,38 +470,38 @@ final class EntityQuery<T> {
       );
     }
 
-    final builder = SqlBuilder();
+    final builder = SqlBuilder(dialect: _dialect);
     final sets = <String>[];
     final assigned = <String>{};
+    final dialect = builder.dialect;
 
     for (final assignment in assignments) {
       final name = assignment.column.name;
       assigned.add(name);
       final expression = assignment.expression;
       if (expression != null) {
-        sets.add('${quoteColumn(name)} = ${expression.compile(builder)}');
+        sets.add(
+          '${dialect.quoteColumn(name)} = ${expression.compile(builder)}',
+        );
         continue;
       }
       final value = encodeColumnValue(meta.column(name), assignment.value);
-      sets.add('${quoteColumn(name)} = ${builder.bind(value)}');
+      sets.add('${dialect.quoteColumn(name)} = ${builder.bind(value)}');
     }
 
     for (final column in meta.columns) {
       if (!column.updatedAt || assigned.contains(column.name)) continue;
       sets.add(
-        '${quoteColumn(column.name)} = '
+        '${dialect.quoteColumn(column.name)} = '
         '${builder.bind(DateTime.now().toUtc())}',
       );
     }
 
-    final versionColumns = meta.columns
-        .where((column) => column.version)
-        .toList(growable: false);
-    final versionColumn = versionColumns.isEmpty ? null : versionColumns.first;
+    final versionColumn = meta.versionColumn;
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
       sets.add(
-        '${quoteColumn(versionColumn.name)} = '
-        '${quoteColumn(versionColumn.name)} + 1',
+        '${dialect.quoteColumn(versionColumn.name)} = '
+        '${dialect.quoteColumn(versionColumn.name)} + 1',
       );
     }
 
@@ -485,7 +520,7 @@ final class EntityQuery<T> {
       );
     }
 
-    final builder = SqlBuilder();
+    final builder = SqlBuilder(dialect: _dialect);
     final where = _compileWhere(builder);
     final sql = 'DELETE FROM ${_table()} WHERE $where';
     final result = await session.execute(sql, parameters: builder.parameters);
@@ -498,16 +533,17 @@ final class EntityQuery<T> {
     }
 
     _configureBuilder(builder);
+    final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
     if (_distinct) buffer.write('DISTINCT ');
     if (_joins.isEmpty && _alias == null) {
       buffer.write('*');
     } else {
-      buffer.write(_baseStar());
+      buffer.write(_baseStar(dialect));
     }
     buffer
       ..write(' FROM ')
-      ..write(_fromTable())
+      ..write(_fromTable(dialect))
       ..write(_joinClause(builder));
     final where = _compileWhere(builder);
     if (where != null) buffer.write(' WHERE $where');
@@ -519,12 +555,10 @@ final class EntityQuery<T> {
     }
 
     final limit = limitOverride ?? _limit;
-    if (limit != null) buffer.write(' LIMIT $limit');
-    if (_offset != null) buffer.write(' OFFSET $_offset');
+    buffer.write(dialect.limitOffset(limit: limit, offset: _offset));
 
     if (_forUpdate) {
-      buffer.write(' FOR UPDATE');
-      if (_skipLocked) buffer.write(' SKIP LOCKED');
+      buffer.write(dialect.forUpdate(skipLocked: _skipLocked));
     }
 
     return buffer.toString();
@@ -533,11 +567,9 @@ final class EntityQuery<T> {
   String? _compileWhere(SqlBuilder builder) {
     final predicates = <Predicate>[..._where];
     if (!_withDeleted) {
-      final softDeleteColumns = meta.columns
-          .where((column) => column.softDelete)
-          .toList(growable: false);
-      if (softDeleteColumns.isNotEmpty) {
-        predicates.add(nullPredicate(softDeleteColumns.first, isNull: true));
+      final softDelete = meta.softDeleteColumn;
+      if (softDelete != null) {
+        predicates.add(nullPredicate(softDelete, isNull: true));
       }
     }
 
@@ -549,9 +581,12 @@ final class EntityQuery<T> {
 
   String get _baseQualifier => _alias ?? OrmNaming.table(meta.table);
 
-  String _baseQualifierSql() => quoteIdentifier(_baseQualifier);
+  SqlDialect get _dialect => dialectFor(session.dialect);
 
-  String _baseStar() => '${_baseQualifierSql()}.*';
+  String _baseQualifierSql([SqlDialect? dialect]) =>
+      (dialect ?? _dialect).quoteIdentifier(_baseQualifier);
+
+  String _baseStar([SqlDialect? dialect]) => '${_baseQualifierSql(dialect)}.*';
 
   void _configureBuilder(SqlBuilder builder) {
     if (_joins.isEmpty && _alias == null) return;
@@ -566,9 +601,14 @@ final class EntityQuery<T> {
     for (final join in _joins) {
       buffer
         ..write(' ${join.type.sql} ')
-        ..write(quoteTable(join.target.table, schema: join.target.schema))
+        ..write(
+          builder.dialect.quoteTable(
+            join.target.table,
+            schema: join.target.schema,
+          ),
+        )
         ..write(' AS ')
-        ..write(quoteIdentifier(join.alias));
+        ..write(builder.dialect.quoteIdentifier(join.alias));
       if (join.type == JoinType.cross) continue;
       final on = join.on
           .map((predicate) => predicate.compile(builder))
@@ -586,12 +626,13 @@ final class EntityQuery<T> {
     );
   }
 
-  String _table() => quoteTable(meta.table, schema: meta.schema);
+  String _table() => _dialect.quoteTable(meta.table, schema: meta.schema);
 
-  String _fromTable() {
-    final table = _table();
+  String _fromTable([SqlDialect? dialect]) {
+    final target = dialect ?? _dialect;
+    final table = target.quoteTable(meta.table, schema: meta.schema);
     if (_alias == null) return table;
-    return '$table AS ${quoteIdentifier(_alias)}';
+    return '$table AS ${target.quoteIdentifier(_alias)}';
   }
 }
 
@@ -637,22 +678,32 @@ final class ProjectedQuery<T, F> {
 
   ProjectedQuery<T, F> offset(int count) => _copyWith(offset: count);
 
+  /// Compiles this projected query without executing it.
+  QueryPlan toQueryPlan({int? limitOverride}) {
+    final builder = SqlBuilder(dialect: _source._dialect);
+    return QueryPlan(
+      _sql(builder, limitOverride: limitOverride),
+      List.unmodifiable(builder.parameters),
+    );
+  }
+
+  /// Compiled SQL for this projected query.
+  String toSql() => toQueryPlan().sql;
+
   Future<List<DbRow>> toList() async {
-    final builder = SqlBuilder();
-    final sql = _sql(builder);
+    final plan = toQueryPlan();
     final result = await _source.session.execute(
-      sql,
-      parameters: builder.parameters,
+      plan.sql,
+      parameters: plan.parameters,
     );
     return result.rows;
   }
 
   Future<DbRow?> firstOrNull() async {
-    final builder = SqlBuilder();
-    final sql = _sql(builder, limitOverride: 1);
+    final plan = toQueryPlan(limitOverride: 1);
     final result = await _source.session.execute(
-      sql,
-      parameters: builder.parameters,
+      plan.sql,
+      parameters: plan.parameters,
     );
     if (result.rows.isEmpty) return null;
     return result.rows.first;
@@ -695,6 +746,7 @@ final class ProjectedQuery<T, F> {
     }
 
     _source._configureBuilder(builder);
+    final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
     if (_source._distinct) buffer.write('DISTINCT ');
     buffer
@@ -702,7 +754,7 @@ final class ProjectedQuery<T, F> {
         _selections.map((selection) => selection.compile(builder)).join(', '),
       )
       ..write(' FROM ')
-      ..write(_source._fromTable())
+      ..write(_source._fromTable(dialect))
       ..write(_source._joinClause(builder));
 
     final where = _source._compileWhere(builder);
@@ -730,13 +782,12 @@ final class ProjectedQuery<T, F> {
     }
 
     final limit = limitOverride ?? _limit ?? _source._limit;
-    if (limit != null) buffer.write(' LIMIT $limit');
-    final offset = _offset ?? _source._offset;
-    if (offset != null) buffer.write(' OFFSET $offset');
+    buffer.write(
+      dialect.limitOffset(limit: limit, offset: _offset ?? _source._offset),
+    );
 
     if (_source._forUpdate) {
-      buffer.write(' FOR UPDATE');
-      if (_source._skipLocked) buffer.write(' SKIP LOCKED');
+      buffer.write(dialect.forUpdate(skipLocked: _source._skipLocked));
     }
 
     return buffer.toString();

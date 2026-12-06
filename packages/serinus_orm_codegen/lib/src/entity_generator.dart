@@ -357,6 +357,8 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln();
     buffer.writeln('  Future<int> count() => _query.count();');
     buffer.writeln();
+    buffer.writeln('  String toSql() => _query.toSql();');
+    buffer.writeln();
     buffer.writeln('  Future<bool> exists() => _query.exists();');
     buffer.writeln();
     buffer.writeln('  Future<int> delete() => _query.delete();');
@@ -388,6 +390,10 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       'EntityRepository($metaName);',
     );
     buffer.writeln();
+    buffer.writeln(
+      '  static String toSql(Predicate Function($fieldsClass) predicate) => '
+      'where(predicate).toSql();',
+    );
     for (final relation in context.relations) {
       buffer.writeln(
         '  static final RelationRef<$className, ${relation.target}, '

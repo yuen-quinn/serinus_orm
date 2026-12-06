@@ -160,25 +160,105 @@ void main() {
 
   test('base alias applies to count and exists', () async {
     session.result = const DbResult(
-      rows: [DbRow({'count': 0})],
+      rows: [
+        DbRow({'count': 0}),
+      ],
       affectedRows: 1,
     );
 
-    await EntityQuery<JoinPost>(session, joinPostMeta)
-        .alias('p')
-        .join(postAuthor, alias: 'a')
-        .count();
+    await EntityQuery<JoinPost>(
+      session,
+      joinPostMeta,
+    ).alias('p').join(postAuthor, alias: 'a').count();
 
     expect(session.lastSql, contains('FROM "posts" AS "p" INNER JOIN'));
 
     session.result = const DbResult(rows: [], affectedRows: 0);
 
-    await EntityQuery<JoinPost>(session, joinPostMeta)
-        .alias('p')
-        .join(postAuthor, alias: 'a')
-        .exists();
+    await EntityQuery<JoinPost>(
+      session,
+      joinPostMeta,
+    ).alias('p').join(postAuthor, alias: 'a').exists();
 
     expect(session.lastSql, contains('FROM "posts" AS "p" INNER JOIN'));
+  });
+
+  test(
+    'belongsTo count skips DISTINCT because the join cannot multiply rows',
+    () async {
+      session.enqueue(
+        const DbResult(
+          rows: [
+            DbRow({'count': 2}),
+          ],
+          affectedRows: 1,
+        ),
+      );
+      session.enqueue(
+        DbResult(rows: [joinPostRow(1), joinPostRow(2)], affectedRows: 2),
+      );
+
+      await EntityQuery<JoinPost>(session, joinPostMeta)
+          .join(postAuthor, alias: 'author', where: (a) => a.role.eq('admin'))
+          .paginate(page: 2, pageSize: 10);
+
+      expect(session.calls[0].sql, contains('SELECT COUNT(*) AS "count"'));
+      expect(session.calls[1].sql, contains('LIMIT 10 OFFSET 10'));
+    },
+  );
+
+  test('paginate uses the joined count and select queries', () async {
+    session.enqueue(
+      const DbResult(
+        rows: [
+          DbRow({'count': 2}),
+        ],
+        affectedRows: 1,
+      ),
+    );
+    session.enqueue(
+      DbResult(rows: [joinUserRow(1), joinUserRow(2)], affectedRows: 2),
+    );
+
+    final page = await EntityQuery<JoinUser>(session, joinUserMeta)
+        .join(userPosts, where: (p) => p.published.eq(true))
+        .distinct()
+        .paginate(page: 2, pageSize: 10);
+
+    expect(page.total, 2);
+    expect(page.items.map((user) => user.id), [1, 2]);
+    expect(page.hasPrevious, isTrue);
+    expect(session.calls, hasLength(2));
+    expect(session.calls[0].sql, contains('COUNT(DISTINCT "users"."id")'));
+    expect(session.calls[0].sql, contains('INNER JOIN "posts" AS "posts"'));
+    expect(session.calls[1].sql, contains('SELECT DISTINCT "users".*'));
+    expect(session.calls[1].sql, contains('LIMIT 10 OFFSET 10'));
+  });
+
+  test('paginateAfter preserves joins and applies the cursor', () async {
+    session.result = DbResult(
+      rows: [joinPostRow(3), joinPostRow(4), joinPostRow(5)],
+      affectedRows: 3,
+    );
+
+    final page = await EntityQuery<JoinPost>(session, joinPostMeta)
+        .alias('p')
+        .join(postAuthor, alias: 'author')
+        .paginateAfter(
+          key: joinPostFields.id,
+          keyOf: (post) => post.id,
+          cursor: 2,
+          limit: 2,
+        );
+
+    expect(page.items.map((post) => post.id), [3, 4]);
+    expect(page.nextCursor, 4);
+    expect(
+      session.lastSql,
+      contains('FROM "posts" AS "p" INNER JOIN "users" AS "author"'),
+    );
+    expect(session.lastSql, contains('WHERE "p"."id" > \$1'));
+    expect(session.lastSql, contains('ORDER BY "p"."id" ASC LIMIT 3'));
   });
 
   test('cross join has no ON condition', () async {

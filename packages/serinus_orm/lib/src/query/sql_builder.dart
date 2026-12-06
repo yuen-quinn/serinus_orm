@@ -1,15 +1,21 @@
 /// Internal SQL construction helpers. Not exported to application code.
 library;
 
+import '../dialect/postgres_dialect.dart';
+import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 
 final class SqlBuilder {
-  SqlBuilder({this.inlineLiterals = false});
+  SqlBuilder({this.inlineLiterals = false, SqlDialect? dialect})
+    : dialect = dialect ?? PostgresDialect.instance;
 
   /// When true, values are rendered as escaped literals instead of `$n`
   /// placeholders. PostgreSQL utility statements (DDL) do not accept bind
   /// parameters, so migrations use this mode.
   final bool inlineLiterals;
+
+  /// Dialect used to quote identifiers and render placeholders.
+  final SqlDialect dialect;
 
   final List<Object?> parameters = [];
 
@@ -40,14 +46,14 @@ final class SqlBuilder {
   /// qualifier at all.
   String column(ColumnMeta column, {String? qualifier}) {
     final resolved = qualifier ?? _columnQualifiers[column];
-    return quoteColumn(column.name, qualifier: resolved);
+    return dialect.quoteColumn(column.name, qualifier: resolved);
   }
 
   String bind(Object? value) {
     if (value is VectorParameter) return bindVector(value.values);
     if (inlineLiterals) return _literal(value);
     parameters.add(value);
-    return '\$${parameters.length}';
+    return dialect.placeholder(parameters.length);
   }
 
   /// Binds a pgvector value with the explicit `::vector` cast the driver needs.
@@ -55,7 +61,7 @@ final class SqlBuilder {
     final parameter = VectorParameter(values);
     if (inlineLiterals) return _literal(parameter);
     parameters.add(parameter.text);
-    return '\$${parameters.length}::vector';
+    return dialect.vectorParameter(dialect.placeholder(parameters.length));
   }
 
   bool get isEmpty => parameters.isEmpty;
@@ -75,19 +81,11 @@ final class SqlBuilder {
   }
 }
 
-String quoteIdentifier(String identifier) {
-  final escaped = identifier.replaceAll('"', '""');
-  return '"$escaped"';
-}
+String quoteIdentifier(String identifier) =>
+    PostgresDialect.instance.quoteIdentifier(identifier);
 
-String quoteTable(String table, {String? schema}) {
-  final quotedTable = quoteIdentifier(OrmNaming.table(table));
-  if (schema == null || schema.isEmpty) return quotedTable;
-  return '${quoteIdentifier(schema)}.$quotedTable';
-}
+String quoteTable(String table, {String? schema}) =>
+    PostgresDialect.instance.quoteTable(table, schema: schema);
 
-String quoteColumn(String column, {String? qualifier}) {
-  final quotedColumn = quoteIdentifier(column);
-  if (qualifier == null || qualifier.isEmpty) return quotedColumn;
-  return '${quoteIdentifier(qualifier)}.$quotedColumn';
-}
+String quoteColumn(String column, {String? qualifier}) =>
+    PostgresDialect.instance.quoteColumn(column, qualifier: qualifier);

@@ -181,8 +181,37 @@ final class EntityMeta<T> {
     for (final column in columns) column.property: column,
   };
 
-  ColumnMeta get primaryKey =>
-      columns.firstWhere((column) => column.primaryKey);
+  /// Cached primary key column.
+  late final ColumnMeta primaryKey = columns.firstWhere(
+    (column) => column.primaryKey,
+  );
+
+  /// All primary key columns. Today entities have exactly one.
+  late final List<ColumnMeta> primaryKeys = List.unmodifiable(
+    columns.where((column) => column.primaryKey),
+  );
+
+  /// Cached soft-delete column, if the entity declares one.
+  late final ColumnMeta? softDeleteColumn = columns
+      .where((column) => column.softDelete)
+      .firstOrNull;
+
+  /// Cached `updated_at` column, if the entity declares one.
+  late final ColumnMeta? updatedAtColumn = columns
+      .where((column) => column.updatedAt)
+      .firstOrNull;
+
+  /// Cached optimistic-lock `version` column, if the entity declares one.
+  late final ColumnMeta? versionColumn = columns
+      .where((column) => column.version)
+      .firstOrNull;
+
+  /// Cached `created_at` column, if the entity declares one.
+  late final ColumnMeta? createdAtColumn = columns
+      .where((column) => column.createdAt)
+      .firstOrNull;
+
+  bool get hasSoftDelete => softDeleteColumn != null;
 
   ColumnMeta? columnByName(String name) => _byName[name];
 

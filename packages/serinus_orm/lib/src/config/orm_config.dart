@@ -1,4 +1,5 @@
 import '../id/snowflake.dart';
+import '../runtime/orm_session.dart' show SqlLogger;
 
 /// Supported database dialects.
 ///
@@ -44,6 +45,10 @@ final class OrmConfig {
   final SnowflakeConfig snowflake;
   final bool logQueries;
 
+  /// Optional SQL logger. When null and [logQueries] is true, statements are
+  /// printed with their elapsed time.
+  final SqlLogger? queryLogger;
+
   /// Prefix applied to every entity table (for example `tb_`).
   final String tablePrefix;
 
@@ -58,6 +63,7 @@ final class OrmConfig {
     required this.pool,
     required this.snowflake,
     required this.logQueries,
+    this.queryLogger,
     this.tablePrefix = '',
   });
 
@@ -71,6 +77,7 @@ final class OrmConfig {
     OrmPoolConfig pool = const OrmPoolConfig(),
     SnowflakeConfig snowflake = const SnowflakeConfig(),
     bool logQueries = false,
+    SqlLogger? queryLogger,
     String tablePrefix = '',
   }) {
     return OrmConfig._(
@@ -84,6 +91,7 @@ final class OrmConfig {
       pool: pool,
       snowflake: snowflake,
       logQueries: logQueries,
+      queryLogger: queryLogger,
       tablePrefix: tablePrefix,
     );
   }
@@ -93,6 +101,7 @@ final class OrmConfig {
     OrmPoolConfig pool = const OrmPoolConfig(),
     SnowflakeConfig snowflake = const SnowflakeConfig(),
     bool logQueries = false,
+    SqlLogger? queryLogger,
     String tablePrefix = '',
   }) {
     final uri = Uri.parse(url.trim());
@@ -125,6 +134,7 @@ final class OrmConfig {
       pool: pool,
       snowflake: snowflake,
       logQueries: logQueries,
+      queryLogger: queryLogger,
       tablePrefix: tablePrefix,
     );
   }

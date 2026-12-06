@@ -5,6 +5,7 @@ export 'field.dart';
 export 'json.dart';
 export 'page.dart';
 export 'predicate.dart';
+export 'query_plan.dart';
 export 'relation.dart';
 export 'selection.dart';
 export 'window.dart';

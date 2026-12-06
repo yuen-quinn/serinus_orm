@@ -1,9 +1,22 @@
 import '../config/orm_config.dart';
 import '../driver/postgres/postgres_backend.dart';
 import '../metadata/metadata.dart';
+import 'errors.dart';
 import 'orm_backend.dart';
 import 'orm_context.dart';
 import 'orm_session.dart';
+
+/// Executes a statement against the current [OrmContext] session.
+///
+/// Generated code and query builders call this instead of [OrmSession.execute]
+/// so a missing default session fails with [OrmNotInitializedError].
+Future<DbResult> executeSql(
+  String sql, {
+  List<Object?> parameters = const [],
+  OrmSession? session,
+}) {
+  return (session ?? OrmContext.session).execute(sql, parameters: parameters);
+}
 
 /// A live ORM connection.
 ///

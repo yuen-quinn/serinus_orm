@@ -5,9 +5,11 @@ import '../../runtime/orm_session.dart';
 
 /// PostgreSQL implementation of [OrmSession].
 final class PostgresSession implements OrmSession {
-  PostgresSession(this._session, this.ids);
+  PostgresSession(this._session, this.ids, {SqlLogger? logger})
+    : _logger = logger;
 
   final pg.Session _session;
+  final SqlLogger? _logger;
 
   @override
   final IdGenerator ids;
@@ -23,16 +25,19 @@ final class PostgresSession implements OrmSession {
     String sql, {
     List<Object?> parameters = const [],
   }) async {
-    final result = await _session.execute(
-      sql,
-      parameters: parameters,
-    );
+    final stopwatch = _logger == null ? null : (Stopwatch()..start());
+    try {
+      final result = await _session.execute(sql, parameters: parameters);
 
-    return DbResult(
-      rows: [
-        for (final row in result) DbRow(row.toColumnMap()),
-      ],
-      affectedRows: result.affectedRows,
-    );
+      return DbResult(
+        rows: [for (final row in result) DbRow(row.toColumnMap())],
+        affectedRows: result.affectedRows,
+      );
+    } finally {
+      if (stopwatch != null) {
+        stopwatch.stop();
+        _logger?.call(sql, parameters, stopwatch.elapsed);
+      }
+    }
   }
 }

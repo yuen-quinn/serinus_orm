@@ -9,12 +9,13 @@ import 'postgres_session.dart';
 
 /// PostgreSQL backend using a connection pool.
 final class PostgresBackend implements OrmBackend {
-  PostgresBackend._(this._pool, this._ids, this._maxConnections)
-      : _session = PostgresSession(_pool, _ids);
+  PostgresBackend._(this._pool, this._ids, this._maxConnections, this._logger)
+    : _session = PostgresSession(_pool, _ids, logger: _logger);
 
   final pg.Pool<dynamic> _pool;
   final SnowflakeGenerator _ids;
   final int _maxConnections;
+  final SqlLogger? _logger;
   final PostgresSession _session;
 
   @override
@@ -33,23 +34,21 @@ final class PostgresBackend implements OrmBackend {
       },
     );
 
-    final pool = pg.Pool.withEndpoints(
-      [
-        pg.Endpoint(
-          host: config.host,
-          port: config.port,
-          database: config.database,
-          username: config.username,
-          password: config.password,
-        ),
-      ],
-      settings: settings,
-    );
+    final pool = pg.Pool.withEndpoints([
+      pg.Endpoint(
+        host: config.host,
+        port: config.port,
+        database: config.database,
+        username: config.username,
+        password: config.password,
+      ),
+    ], settings: settings);
 
     final backend = PostgresBackend._(
       pool,
       SnowflakeGenerator(config.snowflake),
       config.pool.maxConnections,
+      _resolveLogger(config),
     );
 
     // Fail fast on bad credentials or an unreachable database.
@@ -57,10 +56,19 @@ final class PostgresBackend implements OrmBackend {
     return backend;
   }
 
+  static SqlLogger? _resolveLogger(OrmConfig config) {
+    if (config.queryLogger != null) return config.queryLogger;
+    if (!config.logQueries) return null;
+    return (sql, parameters, elapsed) {
+      // ignore: avoid_print
+      print('[serinus_orm] ${elapsed.inMicroseconds / 1000}ms $sql');
+    };
+  }
+
   @override
   Future<T> transaction<T>(Future<T> Function(OrmSession tx) action) {
     return _pool.runTx((transaction) async {
-      final session = PostgresSession(transaction, _ids);
+      final session = PostgresSession(transaction, _ids, logger: _logger);
       return OrmContext.runAsync(session, () => action(session));
     });
   }

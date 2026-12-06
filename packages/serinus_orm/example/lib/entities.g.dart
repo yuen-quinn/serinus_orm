@@ -223,6 +223,8 @@ final class UserQuery {
 
   Future<int> count() => _query.count();
 
+  String toSql() => _query.toSql();
+
   Future<bool> exists() => _query.exists();
 
   Future<int> delete() => _query.delete();
@@ -236,6 +238,8 @@ final class Users {
 
   static final EntityRepository<User> _repository = EntityRepository($UserMeta);
 
+  static String toSql(Predicate Function($UserFields) predicate) =>
+      where(predicate).toSql();
   static final RelationRef<User, Post, $PostFields> posts = RelationRef(
     parent: $UserMeta,
     target: $PostMeta,
@@ -536,6 +540,8 @@ final class PostQuery {
 
   Future<int> count() => _query.count();
 
+  String toSql() => _query.toSql();
+
   Future<bool> exists() => _query.exists();
 
   Future<int> delete() => _query.delete();
@@ -549,6 +555,8 @@ final class Posts {
 
   static final EntityRepository<Post> _repository = EntityRepository($PostMeta);
 
+  static String toSql(Predicate Function($PostFields) predicate) =>
+      where(predicate).toSql();
   static final RelationRef<Post, User, $UserFields> author = RelationRef(
     parent: $PostMeta,
     target: $UserMeta,

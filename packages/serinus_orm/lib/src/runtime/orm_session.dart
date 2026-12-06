@@ -130,6 +130,13 @@ final class DbRow {
   }
 }
 
+/// Callback invoked after a SQL statement finishes.
+///
+/// [elapsed] includes driver round-trip time. Parameters are passed as bound,
+/// so callers must avoid logging secrets.
+typedef SqlLogger =
+    void Function(String sql, List<Object?> parameters, Duration elapsed);
+
 /// Result of a database statement.
 final class DbResult {
   final List<DbRow> rows;
@@ -152,10 +159,7 @@ abstract interface class OrmSession {
   IdGenerator get ids;
 
   /// Executes already-compiled SQL. Only the ORM compiler calls this.
-  Future<DbResult> execute(
-    String sql, {
-    List<Object?> parameters = const [],
-  });
+  Future<DbResult> execute(String sql, {List<Object?> parameters = const []});
 }
 
 /// Result of a health check.

@@ -7,6 +7,7 @@ library;
 
 export 'src/annotations/annotations.dart';
 export 'src/config/orm_config.dart';
+export 'src/dialect/dialect.dart';
 export 'src/id/id_generator.dart';
 export 'src/id/snowflake.dart';
 export 'src/metadata/metadata.dart';
