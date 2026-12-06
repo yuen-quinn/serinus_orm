@@ -3,6 +3,7 @@ library;
 
 import '../annotations/annotations.dart';
 import '../id/id_generator.dart';
+import '../query/predicate.dart' show Predicate;
 import '../runtime/orm_session.dart' show DbRow;
 
 export 'codec.dart';
@@ -121,6 +122,9 @@ final class IndexMeta {
   /// Index build options, for example HNSW `m` / `ef_construction`.
   final Map<String, String> options;
 
+  /// Partial index predicate, compiled as `WHERE ...`.
+  final Predicate? where;
+
   const IndexMeta({
     required this.columns,
     this.name,
@@ -128,6 +132,7 @@ final class IndexMeta {
     this.method = IndexMethod.btree,
     this.opclass,
     this.options = const {},
+    this.where,
   });
 }
 

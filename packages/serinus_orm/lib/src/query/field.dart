@@ -122,6 +122,18 @@ final class Field<T> {
     distinct: true,
   );
 
+  /// `COUNT(col) FILTER (WHERE condition)`.
+  ///
+  /// Counts only rows matching [condition], which lets one grouped query
+  /// produce several conditional counters.
+  AggregateSelection countIf(Predicate condition, {String? name}) =>
+      AggregateSelection(
+        ref,
+        AggregateFunction.count,
+        alias: name ?? 'count_${column.name}',
+        filter: condition,
+      );
+
   AggregateSelection sum({String? name}) => AggregateSelection(
     ref,
     AggregateFunction.sum,

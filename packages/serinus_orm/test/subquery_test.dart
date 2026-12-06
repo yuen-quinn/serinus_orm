@@ -426,6 +426,39 @@ void main() {
     );
   });
 
+  test('countIf renders a filtered aggregate', () {
+    final fields = joinPostFields;
+    final sql = posts()
+        .project(
+          fields,
+          (p) => [
+            p.id.countIf(p.published.eq(true), name: 'live'),
+            p.id.countIf(p.title.isNull(), name: 'untitled'),
+          ],
+        )
+        .toSql();
+
+    expect(
+      sql,
+      'SELECT COUNT("id") FILTER (WHERE "published" = \$1) AS "live", '
+      'COUNT("id") FILTER (WHERE "title" IS NULL) AS "untitled" FROM "posts"',
+    );
+    expect(session.calls, isEmpty);
+  });
+
+  test('partial indexes compile a WHERE clause', () {
+    final index = IndexMeta(
+      columns: const ['conversation_id'],
+      name: 'conversations_active',
+      where: null,
+    );
+    expect(
+      SchemaSync.indexStatement('posts', index: index),
+      'CREATE INDEX IF NOT EXISTS "conversations_active" '
+      'ON "posts" USING btree ("conversation_id")',
+    );
+  });
+
   test('subqueries reject FOR UPDATE', () async {
     final locked = posts().forUpdate().project(
       joinPostFields,

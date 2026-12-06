@@ -130,6 +130,7 @@ final class Index {
   final bool unique;
   final IndexMethod method;
 
+
   /// Optional operator class for the indexed column.
   final IndexOpclass? opclass;
 

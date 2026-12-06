@@ -37,6 +37,7 @@ Implemented:
 - soft delete lifecycle: `softDelete()`, `restore()`, `forceDelete()`
 - composite cursors (`paginateAfter(keys: ...)`), composite join keys, chunked
   relation loading
+- conditional aggregates with `countIf` (`COUNT(...) FILTER (WHERE ...)`)
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -388,6 +389,20 @@ final rows = await Posts.query()
 ```
 
 `SqlFunctions` also exposes `coalesceOf`, `greatest`, `least` and `count`.
+
+`field.countIf(condition)` compiles to `COUNT(...) FILTER (WHERE ...)`, so one
+grouped query can produce several conditional counters:
+
+```dart
+final rows = await Posts.query()
+    .select((p) => [
+      p.authorId.named('author_id'),
+      p.id.countIf(p.published.eq(true), name: 'live'),
+      p.id.countIf(p.published.eq(false), name: 'draft'),
+    ])
+    .groupBy((p) => [p.authorId])
+    .toList();
+```
 
 ```dart
 final postsQuery = Posts.query()

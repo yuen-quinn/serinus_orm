@@ -1,5 +1,6 @@
 import '../annotations/annotations.dart';
 import '../metadata/metadata.dart';
+import '../query/predicate.dart';
 import '../migration/migration.dart';
 import 'schema_sync.dart';
 
@@ -54,6 +55,7 @@ final class TableSnapshot {
             columns: index.columns,
             unique: index.unique,
             method: index.method,
+            where: index.where,
           ),
       ],
     );
@@ -129,15 +131,24 @@ final class IndexSnapshot {
   final bool unique;
   final IndexMethod method;
 
+  /// Partial index predicate, when the index is declared `WHERE ...`.
+  final Predicate? where;
+
   const IndexSnapshot({
     required this.name,
     required this.columns,
     this.unique = false,
     this.method = IndexMethod.btree,
+    this.where,
   });
 
   String get signature => '${columns.join(',')}|$unique|${method.name}';
 
-  IndexMeta toMeta() =>
-      IndexMeta(columns: columns, name: name, unique: unique, method: method);
+  IndexMeta toMeta() => IndexMeta(
+    columns: columns,
+    name: name,
+    unique: unique,
+    method: method,
+    where: where,
+  );
 }

@@ -44,11 +44,15 @@ final class AggregateSelection extends Selection {
     this.function, {
     required this.alias,
     this.distinct = false,
+    this.filter,
   });
 
   final ColumnRef column;
   final AggregateFunction function;
   final bool distinct;
+
+  /// Optional `FILTER (WHERE ...)` predicate, supported by PostgreSQL.
+  final Predicate? filter;
 
   @override
   final String alias;
@@ -57,7 +61,15 @@ final class AggregateSelection extends Selection {
   String expressionSql(SqlBuilder builder) {
     final target = column.sql(builder);
     final arguments = '${distinct ? 'DISTINCT ' : ''}$target';
-    return '${function.name.toUpperCase()}($arguments)';
+    final buffer = StringBuffer('${function.name.toUpperCase()}($arguments)');
+    final condition = filter;
+    if (condition != null) {
+      buffer
+        ..write(' FILTER (WHERE ')
+        ..write(condition.compile(builder))
+        ..write(')');
+    }
+    return buffer.toString();
   }
 
   Predicate eq(Object? value) =>

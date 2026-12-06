@@ -137,9 +137,12 @@ final class SchemaSync {
         ? ''
         : ' WITH (${index.options.entries.map((entry) => '${entry.key} = ${entry.value}').join(', ')})';
 
+    final where = index.where == null
+        ? ''
+        : ' WHERE ${index.where!.compile(SqlBuilder(inlineLiterals: true))}';
     return 'CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(name)} '
         'ON ${quoteTable(table, schema: schema)} '
-        'USING ${index.method.name} ($columns$opclass)$withOptions';
+        'USING ${index.method.name} ($columns$opclass)$withOptions$where';
   }
 
   /// Returns the default or explicit index name.
