@@ -20,10 +20,10 @@ final class RelationRef<T, R, F> {
     List<OrderBy> orderBy = const [],
     int? limit,
     int? offset,
-  })  : _where = where,
-        _orderBy = orderBy,
-        _limit = limit,
-        _offset = offset;
+  }) : _where = where,
+       _orderBy = orderBy,
+       _limit = limit,
+       _offset = offset;
 
   final EntityMeta<T> parent;
   final EntityMeta<R> target;
@@ -39,6 +39,19 @@ final class RelationRef<T, R, F> {
   final List<OrderBy> _orderBy;
   final int? _limit;
   final int? _offset;
+
+  /// Returns [fields] qualified with [qualifier] when the generated field set
+  /// supports it.
+  ///
+  /// Generated `$EntityFields` classes implement [EntityFields], so joined
+  /// relations can build typed predicates without leaking SQL.
+  F aliasedFields(String? qualifier) {
+    final current = fields;
+    if (current is EntityFields) {
+      return (current as EntityFields).withQualifier(qualifier) as F;
+    }
+    return current;
+  }
 
   RelationRef<T, R, F> where(Predicate Function(F) predicate) =>
       _copyWith(where: [..._where, predicate(fields)]);
@@ -77,18 +90,17 @@ final class RelationRef<T, R, F> {
   Future<List<T>> load(OrmSession session, List<T> parents) async {
     if (parents.isEmpty) return parents;
 
-    final values = <Object?>{
-      for (final parent in parents) ?localValue(parent),
-    };
+    final values = <Object?>{for (final parent in parents) ?localValue(parent)};
     if (values.isEmpty) return parents;
 
     final lookupColumn = kind == RelationKind.belongsTo
         ? target.primaryKey
         : target.column(foreignKey);
 
-    var query = EntityQuery<R>(session, target).where(
-      Field<Object?>(lookupColumn).inList(values),
-    );
+    var query = EntityQuery<R>(
+      session,
+      target,
+    ).where(Field<Object?>(lookupColumn).inList(values));
     for (final predicate in _where) {
       query = query.where(predicate);
     }
@@ -104,10 +116,7 @@ final class RelationRef<T, R, F> {
 
     return [
       for (final parent in parents)
-        _attach(
-          parent,
-          _slice(grouped[localValue(parent)] ?? <R>[]),
-        ),
+        _attach(parent, _slice(grouped[localValue(parent)] ?? <R>[])),
     ];
   }
 
@@ -121,13 +130,13 @@ final class RelationRef<T, R, F> {
 
   T _attach(T parent, List<R> rows) {
     return switch (kind) {
-      RelationKind.hasMany =>
-        this.parent.attachRelations(parent, {property: rows}),
+      RelationKind.hasMany => this.parent.attachRelations(parent, {
+        property: rows,
+      }),
       RelationKind.hasOne ||
-      RelationKind.belongsTo =>
-        this.parent.attachRelations(parent, {
-          property: rows.isEmpty ? null : rows.first,
-        }),
+      RelationKind.belongsTo => this.parent.attachRelations(parent, {
+        property: rows.isEmpty ? null : rows.first,
+      }),
     };
   }
 }

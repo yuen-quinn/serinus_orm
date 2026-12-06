@@ -9,12 +9,16 @@ import 'sql_builder.dart';
 ///
 /// Keys are data paths, never SQL fragments.
 final class JsonPath {
-  const JsonPath(this.column, this.segments);
+  const JsonPath(this.column, this.segments, {this.qualifier});
 
   final ColumnMeta column;
   final List<String> segments;
 
-  JsonPath at(String key) => JsonPath(column, [...segments, key]);
+  /// Optional table alias or name used to qualify the column.
+  final String? qualifier;
+
+  JsonPath at(String key) =>
+      JsonPath(column, [...segments, key], qualifier: qualifier);
 
   Predicate eq(Object? value) =>
       _JsonComparison(this, CompareOperator.eq, value);
@@ -44,8 +48,9 @@ final class JsonPath {
   /// Projects this path as text under [alias].
   Selection named(String alias) => _JsonSelection(this, alias);
 
-  String expressionSql({required bool text}) {
-    var sql = quoteColumn(column.name);
+  String expressionSql({required bool text, SqlBuilder? builder}) {
+    final sqlBuilder = builder ?? SqlBuilder();
+    var sql = sqlBuilder.column(column, qualifier: qualifier);
     for (var i = 0; i < segments.length; i++) {
       final isLast = i == segments.length - 1;
       final operator = isLast && text ? '->>' : '->';
@@ -68,15 +73,17 @@ final class _JsonComparison extends Predicate {
   String compile(SqlBuilder builder) {
     if (value == null) {
       return switch (operator) {
-        CompareOperator.eq => '${path.expressionSql(text: true)} IS NULL',
-        CompareOperator.neq => '${path.expressionSql(text: true)} IS NOT NULL',
+        CompareOperator.eq =>
+          '${path.expressionSql(text: true, builder: builder)} IS NULL',
+        CompareOperator.neq =>
+          '${path.expressionSql(text: true, builder: builder)} IS NOT NULL',
         _ => throw ArgumentError(
-            'Cannot compare a JSON path with null using ${operator.name}',
-          ),
+          'Cannot compare a JSON path with null using ${operator.name}',
+        ),
       };
     }
 
-    final expression = path.expressionSql(text: true);
+    final expression = path.expressionSql(text: true, builder: builder);
     final cast = switch (value) {
       num() => '::numeric',
       bool() => '::boolean',
@@ -95,7 +102,8 @@ final class _JsonNull extends Predicate {
 
   @override
   String compile(SqlBuilder builder) =>
-      '${path.expressionSql(text: true)} IS ${isNull ? '' : 'NOT '}NULL';
+      '${path.expressionSql(text: true, builder: builder)} '
+      'IS ${isNull ? '' : 'NOT '}NULL';
 }
 
 final class _JsonContains extends Predicate {
@@ -107,7 +115,8 @@ final class _JsonContains extends Predicate {
   @override
   String compile(SqlBuilder builder) {
     final placeholder = builder.bind(jsonEncode(value));
-    return '${path.expressionSql(text: false)} @> $placeholder::jsonb';
+    return '${path.expressionSql(text: false, builder: builder)} '
+        '@> $placeholder::jsonb';
   }
 }
 
@@ -120,5 +129,6 @@ final class _JsonSelection extends Selection {
   final String alias;
 
   @override
-  String expressionSql(SqlBuilder builder) => path.expressionSql(text: true);
+  String expressionSql(SqlBuilder builder) =>
+      path.expressionSql(text: true, builder: builder);
 }

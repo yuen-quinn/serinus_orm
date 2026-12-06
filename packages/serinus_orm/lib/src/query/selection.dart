@@ -24,15 +24,19 @@ abstract class Selection {
 
 /// A plain column selection.
 final class ColumnSelection extends Selection {
-  const ColumnSelection(this.column, this.alias);
+  const ColumnSelection(this.column, this.alias, {this.qualifier});
 
   final ColumnMeta column;
 
   @override
   final String alias;
 
+  /// Optional table alias or name used to qualify the column.
+  final String? qualifier;
+
   @override
-  String expressionSql(SqlBuilder builder) => quoteColumn(column.name);
+  String expressionSql(SqlBuilder builder) =>
+      builder.column(column, qualifier: qualifier);
 }
 
 enum AggregateFunction { count, sum, avg, min, max }
@@ -44,19 +48,23 @@ final class AggregateSelection extends Selection {
     this.function, {
     required this.alias,
     this.distinct = false,
+    this.qualifier,
   });
 
   final ColumnMeta column;
   final AggregateFunction function;
   final bool distinct;
 
+  /// Optional table alias or name used to qualify the column.
+  final String? qualifier;
+
   @override
   final String alias;
 
   @override
   String expressionSql(SqlBuilder builder) {
-    final arguments =
-        '${distinct ? 'DISTINCT ' : ''}${quoteColumn(column.name)}';
+    final target = builder.column(column, qualifier: qualifier);
+    final arguments = '${distinct ? 'DISTINCT ' : ''}$target';
     return '${function.name.toUpperCase()}($arguments)';
   }
 

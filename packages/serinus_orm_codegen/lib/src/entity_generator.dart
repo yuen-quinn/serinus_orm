@@ -107,16 +107,31 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '$fieldsClass($metaName);',
     );
     buffer.writeln();
-    buffer.writeln('final class $fieldsClass {');
-    buffer.writeln('  $fieldsClass(EntityMeta<$className> meta)');
+    buffer.writeln(
+      'final class $fieldsClass implements EntityFields<$fieldsClass> {',
+    );
+    buffer.writeln('  $fieldsClass(this.meta, {this.qualifier})');
     for (var i = 0; i < context.columns.length; i++) {
       final column = context.columns[i];
       final prefix = i == 0 ? '      :' : '       ';
       final suffix = i == context.columns.length - 1 ? ';' : ',';
       buffer.writeln(
-        "$prefix ${column.property} = Field(meta.column('${column.name}'))$suffix",
+        "$prefix ${column.property} = "
+        "Field(meta.column('${column.name}'), qualifier: qualifier)$suffix",
       );
     }
+    buffer.writeln('  @override');
+    buffer.writeln('  final EntityMeta<$className> meta;');
+    buffer.writeln();
+    buffer.writeln('  @override');
+    buffer.writeln('  final String? qualifier;');
+    buffer.writeln();
+    buffer.writeln('  @override');
+    buffer.writeln(
+      '  $fieldsClass withQualifier(String? qualifier) => '
+      '$fieldsClass(meta, qualifier: qualifier);',
+    );
+    buffer.writeln();
     for (final column in context.columns) {
       buffer.writeln('  final Field<${column.dartType}> ${column.property};');
     }
@@ -247,6 +262,61 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     );
     buffer.writeln();
     buffer.writeln(
+      '  $queryName join<R, F>(\n'
+      '    RelationRef<$className, R, F> relation, {\n'
+      '    JoinType type = JoinType.inner,\n'
+      '    String? alias,\n'
+      '    Predicate Function(F fields)? on,\n'
+      '    Predicate Function(F fields)? where,\n'
+      '    bool withDeleted = false,\n'
+      '  }) =>\n'
+      '      $queryName(_query.join(\n'
+      '        relation,\n'
+      '        type: type,\n'
+      '        alias: alias,\n'
+      '        on: on,\n'
+      '        where: where,\n'
+      '        withDeleted: withDeleted,\n'
+      '      ));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName alias(String alias) => $queryName(_query.alias(alias));',
+    );
+    buffer.writeln();
+    buffer.writeln('  $queryName distinct() => $queryName(_query.distinct());');
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName wherePredicate(Predicate predicate) =>\n'
+      '      $queryName(_query.where(predicate));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName orderByClause(OrderBy order) =>\n'
+      '      $queryName(_query.orderBy(order));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  F joinFields<R, F>(RelationRef<$className, R, F> relation, '
+      '{String? alias}) =>\n'
+      '      _query.fields(relation, alias: alias);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  ProjectedQuery<$className, $fieldsClass> selectJoin<R, F>(\n'
+      '    RelationRef<$className, R, F> relation,\n'
+      '    List<Selection> Function($fieldsClass base, F joined) selections, {\n'
+      '    String? alias,\n'
+      '  }) =>\n'
+      '      _query.projectWith(\n'
+      '        $fieldsInstance,\n'
+      '        relation,\n'
+      '        alias: alias,\n'
+      '        selections: selections,\n'
+      '      );',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  ProjectedQuery<$className, $fieldsClass> select(\n'
       '          List<Selection> Function($fieldsClass) selections) =>\n'
       '      _query.project($fieldsInstance, selections);',
@@ -348,6 +418,53 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '  static $queryName where('
       'Predicate Function($fieldsClass) predicate) => '
       'query().where(predicate);',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static $queryName join<R, F>(\n'
+      '    RelationRef<$className, R, F> relation, {\n'
+      '    JoinType type = JoinType.inner,\n'
+      '    String? alias,\n'
+      '    Predicate Function(F fields)? on,\n'
+      '    Predicate Function(F fields)? where,\n'
+      '    bool withDeleted = false,\n'
+      '  }) =>\n'
+      '      query().join(\n'
+      '        relation,\n'
+      '        type: type,\n'
+      '        alias: alias,\n'
+      '        on: on,\n'
+      '        where: where,\n'
+      '        withDeleted: withDeleted,\n'
+      '      );',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static $queryName alias(String alias) => query().alias(alias);',
+    );
+    buffer.writeln();
+    buffer.writeln('  static $queryName distinct() => query().distinct();');
+    buffer.writeln();
+    buffer.writeln(
+      '  static ProjectedQuery<$className, $fieldsClass> selectJoin<R, F>(\n'
+      '    RelationRef<$className, R, F> relation,\n'
+      '    List<Selection> Function($fieldsClass base, F joined) selections, {\n'
+      '    JoinType type = JoinType.inner,\n'
+      '    String? alias,\n'
+      '    Predicate Function(F fields)? on,\n'
+      '    Predicate Function(F fields)? where,\n'
+      '    bool withDeleted = false,\n'
+      '  }) =>\n'
+      '      query()\n'
+      '          .join(\n'
+      '            relation,\n'
+      '            type: type,\n'
+      '            alias: alias,\n'
+      '            on: on,\n'
+      '            where: where,\n'
+      '            withDeleted: withDeleted,\n'
+      '          )\n'
+      '          .selectJoin(relation, selections, alias: alias);',
     );
     buffer.writeln();
     buffer.writeln(

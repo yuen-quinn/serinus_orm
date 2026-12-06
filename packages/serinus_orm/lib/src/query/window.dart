@@ -1,4 +1,3 @@
-import '../metadata/metadata.dart';
 import 'field.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -26,7 +25,7 @@ final class WindowSelection extends Selection {
   @override
   final String alias;
 
-  final List<ColumnMeta> partitionBy;
+  final List<Field<Object?>> partitionBy;
   final List<OrderBy> orderBy;
 
   WindowSelection over({
@@ -36,17 +35,17 @@ final class WindowSelection extends Selection {
     return WindowSelection(
       kind,
       alias: alias,
-      partitionBy: partitionBy.map((field) => field.column).toList(),
+      partitionBy: partitionBy,
       orderBy: orderBy,
     );
   }
 
   WindowSelection named(String name) => WindowSelection(
-        kind,
-        alias: name,
-        partitionBy: partitionBy,
-        orderBy: orderBy,
-      );
+    kind,
+    alias: name,
+    partitionBy: partitionBy,
+    orderBy: orderBy,
+  );
 
   @override
   String expressionSql(SqlBuilder builder) {
@@ -54,12 +53,12 @@ final class WindowSelection extends Selection {
     if (partitionBy.isNotEmpty) {
       parts.add(
         'PARTITION BY '
-        '${partitionBy.map((column) => quoteColumn(column.name)).join(', ')}',
+        '${partitionBy.map((field) => builder.column(field.column, qualifier: field.qualifier)).join(', ')}',
       );
     }
     if (orderBy.isNotEmpty) {
       parts.add(
-        'ORDER BY ${orderBy.map((order) => order.compile()).join(', ')}',
+        'ORDER BY ${orderBy.map((order) => order.compile(builder)).join(', ')}',
       );
     }
     final over = parts.isEmpty ? '' : ' OVER (${parts.join(' ')})';

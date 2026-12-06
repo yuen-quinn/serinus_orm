@@ -86,15 +86,25 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
 
 final $UserFields $userFields = $UserFields($UserMeta);
 
-final class $UserFields {
-  $UserFields(EntityMeta<User> meta)
-    : id = Field(meta.column('id')),
-      email = Field(meta.column('email')),
-      displayName = Field(meta.column('display_name')),
-      role = Field(meta.column('role')),
-      createdAt = Field(meta.column('created_at')),
-      updatedAt = Field(meta.column('updated_at')),
-      version = Field(meta.column('version'));
+final class $UserFields implements EntityFields<$UserFields> {
+  $UserFields(this.meta, {this.qualifier})
+    : id = Field(meta.column('id'), qualifier: qualifier),
+      email = Field(meta.column('email'), qualifier: qualifier),
+      displayName = Field(meta.column('display_name'), qualifier: qualifier),
+      role = Field(meta.column('role'), qualifier: qualifier),
+      createdAt = Field(meta.column('created_at'), qualifier: qualifier),
+      updatedAt = Field(meta.column('updated_at'), qualifier: qualifier),
+      version = Field(meta.column('version'), qualifier: qualifier);
+  @override
+  final EntityMeta<User> meta;
+
+  @override
+  final String? qualifier;
+
+  @override
+  $UserFields withQualifier(String? qualifier) =>
+      $UserFields(meta, qualifier: qualifier);
+
   final Field<int> id;
   final Field<String> email;
   final Field<String> displayName;
@@ -141,6 +151,47 @@ final class UserQuery {
 
   UserQuery include<R, F>(RelationRef<User, R, F> relation) =>
       UserQuery(_query.include(relation));
+
+  UserQuery join<R, F>(
+    RelationRef<User, R, F> relation, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => UserQuery(
+    _query.join(
+      relation,
+      type: type,
+      alias: alias,
+      on: on,
+      where: where,
+      withDeleted: withDeleted,
+    ),
+  );
+
+  UserQuery alias(String alias) => UserQuery(_query.alias(alias));
+
+  UserQuery distinct() => UserQuery(_query.distinct());
+
+  UserQuery wherePredicate(Predicate predicate) =>
+      UserQuery(_query.where(predicate));
+
+  UserQuery orderByClause(OrderBy order) => UserQuery(_query.orderBy(order));
+
+  F joinFields<R, F>(RelationRef<User, R, F> relation, {String? alias}) =>
+      _query.fields(relation, alias: alias);
+
+  ProjectedQuery<User, $UserFields> selectJoin<R, F>(
+    RelationRef<User, R, F> relation,
+    List<Selection> Function($UserFields base, F joined) selections, {
+    String? alias,
+  }) => _query.projectWith(
+    $userFields,
+    relation,
+    alias: alias,
+    selections: selections,
+  );
 
   ProjectedQuery<User, $UserFields> select(
     List<Selection> Function($UserFields) selections,
@@ -202,6 +253,45 @@ final class Users {
 
   static UserQuery where(Predicate Function($UserFields) predicate) =>
       query().where(predicate);
+
+  static UserQuery join<R, F>(
+    RelationRef<User, R, F> relation, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => query().join(
+    relation,
+    type: type,
+    alias: alias,
+    on: on,
+    where: where,
+    withDeleted: withDeleted,
+  );
+
+  static UserQuery alias(String alias) => query().alias(alias);
+
+  static UserQuery distinct() => query().distinct();
+
+  static ProjectedQuery<User, $UserFields> selectJoin<R, F>(
+    RelationRef<User, R, F> relation,
+    List<Selection> Function($UserFields base, F joined) selections, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => query()
+      .join(
+        relation,
+        type: type,
+        alias: alias,
+        on: on,
+        where: where,
+        withDeleted: withDeleted,
+      )
+      .selectJoin(relation, selections, alias: alias);
 
   static Future<User?> findByPk(Object id) => _repository.findByPk(id);
 
@@ -308,14 +398,24 @@ final EntityMeta<Post> $PostMeta = EntityMeta<Post>(
 
 final $PostFields $postFields = $PostFields($PostMeta);
 
-final class $PostFields {
-  $PostFields(EntityMeta<Post> meta)
-    : id = Field(meta.column('id')),
-      authorId = Field(meta.column('author_id')),
-      title = Field(meta.column('title')),
-      body = Field(meta.column('body')),
-      published = Field(meta.column('published')),
-      createdAt = Field(meta.column('created_at'));
+final class $PostFields implements EntityFields<$PostFields> {
+  $PostFields(this.meta, {this.qualifier})
+    : id = Field(meta.column('id'), qualifier: qualifier),
+      authorId = Field(meta.column('author_id'), qualifier: qualifier),
+      title = Field(meta.column('title'), qualifier: qualifier),
+      body = Field(meta.column('body'), qualifier: qualifier),
+      published = Field(meta.column('published'), qualifier: qualifier),
+      createdAt = Field(meta.column('created_at'), qualifier: qualifier);
+  @override
+  final EntityMeta<Post> meta;
+
+  @override
+  final String? qualifier;
+
+  @override
+  $PostFields withQualifier(String? qualifier) =>
+      $PostFields(meta, qualifier: qualifier);
+
   final Field<int> id;
   final Field<int> authorId;
   final Field<String> title;
@@ -364,6 +464,47 @@ final class PostQuery {
 
   PostQuery include<R, F>(RelationRef<Post, R, F> relation) =>
       PostQuery(_query.include(relation));
+
+  PostQuery join<R, F>(
+    RelationRef<Post, R, F> relation, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => PostQuery(
+    _query.join(
+      relation,
+      type: type,
+      alias: alias,
+      on: on,
+      where: where,
+      withDeleted: withDeleted,
+    ),
+  );
+
+  PostQuery alias(String alias) => PostQuery(_query.alias(alias));
+
+  PostQuery distinct() => PostQuery(_query.distinct());
+
+  PostQuery wherePredicate(Predicate predicate) =>
+      PostQuery(_query.where(predicate));
+
+  PostQuery orderByClause(OrderBy order) => PostQuery(_query.orderBy(order));
+
+  F joinFields<R, F>(RelationRef<Post, R, F> relation, {String? alias}) =>
+      _query.fields(relation, alias: alias);
+
+  ProjectedQuery<Post, $PostFields> selectJoin<R, F>(
+    RelationRef<Post, R, F> relation,
+    List<Selection> Function($PostFields base, F joined) selections, {
+    String? alias,
+  }) => _query.projectWith(
+    $postFields,
+    relation,
+    alias: alias,
+    selections: selections,
+  );
 
   ProjectedQuery<Post, $PostFields> select(
     List<Selection> Function($PostFields) selections,
@@ -425,6 +566,45 @@ final class Posts {
 
   static PostQuery where(Predicate Function($PostFields) predicate) =>
       query().where(predicate);
+
+  static PostQuery join<R, F>(
+    RelationRef<Post, R, F> relation, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => query().join(
+    relation,
+    type: type,
+    alias: alias,
+    on: on,
+    where: where,
+    withDeleted: withDeleted,
+  );
+
+  static PostQuery alias(String alias) => query().alias(alias);
+
+  static PostQuery distinct() => query().distinct();
+
+  static ProjectedQuery<Post, $PostFields> selectJoin<R, F>(
+    RelationRef<Post, R, F> relation,
+    List<Selection> Function($PostFields base, F joined) selections, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) => query()
+      .join(
+        relation,
+        type: type,
+        alias: alias,
+        on: on,
+        where: where,
+        withDeleted: withDeleted,
+      )
+      .selectJoin(relation, selections, alias: alias);
 
   static Future<Post?> findByPk(Object id) => _repository.findByPk(id);
 

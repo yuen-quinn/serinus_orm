@@ -22,6 +22,8 @@ Implemented in this first slice:
 - generated `$EntityMeta`, `$EntityFields`, `EntityInsert`, `EntityQuery` and
   static gateway
 - relation loading with `include` (hasMany / hasOne / belongsTo)
+- typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases and
+  qualified projections
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections

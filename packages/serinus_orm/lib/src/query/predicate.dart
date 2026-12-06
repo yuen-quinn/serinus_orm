@@ -31,58 +31,75 @@ enum CompareOperator {
 }
 
 final class _ComparePredicate extends Predicate {
-  const _ComparePredicate(this.column, this.operator, this.value);
+  const _ComparePredicate(
+    this.column,
+    this.operator,
+    this.value, {
+    this.qualifier,
+  });
 
   final ColumnMeta column;
   final CompareOperator operator;
   final Object? value;
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
     final placeholder = builder.bind(value);
-    return '${quoteColumn(column.name)} ${operator.sql} $placeholder';
+    final target = builder.column(column, qualifier: qualifier);
+    return '$target ${operator.sql} $placeholder';
   }
 }
 
 final class _InPredicate extends Predicate {
-  const _InPredicate(this.column, this.values);
+  const _InPredicate(this.column, this.values, {this.qualifier});
 
   final ColumnMeta column;
   final List<Object?> values;
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
     if (values.isEmpty) return 'FALSE';
     final placeholders = values.map(builder.bind).join(', ');
-    return '${quoteColumn(column.name)} IN ($placeholders)';
+    final target = builder.column(column, qualifier: qualifier);
+    return '$target IN ($placeholders)';
   }
 }
 
 final class _BetweenPredicate extends Predicate {
-  const _BetweenPredicate(this.column, this.lower, this.upper);
+  const _BetweenPredicate(
+    this.column,
+    this.lower,
+    this.upper, {
+    this.qualifier,
+  });
 
   final ColumnMeta column;
   final Object? lower;
   final Object? upper;
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
     final lowerPlaceholder = builder.bind(lower);
     final upperPlaceholder = builder.bind(upper);
-    return '${quoteColumn(column.name)} BETWEEN '
-        '$lowerPlaceholder AND $upperPlaceholder';
+    final target = builder.column(column, qualifier: qualifier);
+    return '$target BETWEEN $lowerPlaceholder AND $upperPlaceholder';
   }
 }
 
 final class _NullPredicate extends Predicate {
-  const _NullPredicate(this.column, {required this.isNull});
+  const _NullPredicate(this.column, {required this.isNull, this.qualifier});
 
   final ColumnMeta column;
   final bool isNull;
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
-    return '${quoteColumn(column.name)} IS ${isNull ? '' : 'NOT '}NULL';
+    final target = builder.column(column, qualifier: qualifier);
+    return '$target IS ${isNull ? '' : 'NOT '}NULL';
   }
 }
 
@@ -91,17 +108,41 @@ final class _LikePredicate extends Predicate {
     this.column,
     this.pattern, {
     required this.caseInsensitive,
+    this.qualifier,
   });
 
   final ColumnMeta column;
   final String pattern;
   final bool caseInsensitive;
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
     final placeholder = builder.bind(pattern);
     final operator = caseInsensitive ? 'ILIKE' : 'LIKE';
-    return '${quoteColumn(column.name)} $operator $placeholder';
+    final target = builder.column(column, qualifier: qualifier);
+    return '$target $operator $placeholder';
+  }
+}
+
+final class _ColumnComparePredicate extends Predicate {
+  const _ColumnComparePredicate(
+    this.left,
+    this.right, {
+    this.leftQualifier,
+    this.rightQualifier,
+  });
+
+  final ColumnMeta left;
+  final ColumnMeta right;
+  final String? leftQualifier;
+  final String? rightQualifier;
+
+  @override
+  String compile(SqlBuilder builder) {
+    final leftSql = builder.column(left, qualifier: leftQualifier);
+    final rightSql = builder.column(right, qualifier: rightQualifier);
+    return '$leftSql = $rightSql';
   }
 }
 
@@ -150,34 +191,72 @@ final class _ConstantPredicate extends Predicate {
 Predicate comparePredicate(
   ColumnMeta column,
   CompareOperator operator,
-  Object? value,
-) {
+  Object? value, {
+  String? qualifier,
+}) {
   if (value == null) {
     return switch (operator) {
-      CompareOperator.eq => _NullPredicate(column, isNull: true),
-      CompareOperator.neq => _NullPredicate(column, isNull: false),
+      CompareOperator.eq => _NullPredicate(
+        column,
+        isNull: true,
+        qualifier: qualifier,
+      ),
+      CompareOperator.neq => _NullPredicate(
+        column,
+        isNull: false,
+        qualifier: qualifier,
+      ),
       _ => throw ArgumentError(
-          'Cannot compare ${column.name} with null using ${operator.name}',
-        ),
+        'Cannot compare ${column.name} with null using ${operator.name}',
+      ),
     };
   }
-  return _ComparePredicate(column, operator, value);
+  return _ComparePredicate(column, operator, value, qualifier: qualifier);
 }
 
-Predicate inPredicate(ColumnMeta column, Iterable<Object?> values) =>
-    _InPredicate(column, values.toList(growable: false));
+Predicate inPredicate(
+  ColumnMeta column,
+  Iterable<Object?> values, {
+  String? qualifier,
+}) =>
+    _InPredicate(column, values.toList(growable: false), qualifier: qualifier);
 
-Predicate betweenPredicate(ColumnMeta column, Object? lower, Object? upper) =>
-    _BetweenPredicate(column, lower, upper);
+Predicate betweenPredicate(
+  ColumnMeta column,
+  Object? lower,
+  Object? upper, {
+  String? qualifier,
+}) => _BetweenPredicate(column, lower, upper, qualifier: qualifier);
 
-Predicate nullPredicate(ColumnMeta column, {required bool isNull}) =>
-    _NullPredicate(column, isNull: isNull);
+Predicate nullPredicate(
+  ColumnMeta column, {
+  required bool isNull,
+  String? qualifier,
+}) => _NullPredicate(column, isNull: isNull, qualifier: qualifier);
 
 Predicate likePredicate(
   ColumnMeta column,
   String pattern, {
   bool caseInsensitive = false,
-}) =>
-    _LikePredicate(column, pattern, caseInsensitive: caseInsensitive);
+  String? qualifier,
+}) => _LikePredicate(
+  column,
+  pattern,
+  caseInsensitive: caseInsensitive,
+  qualifier: qualifier,
+);
 
 Predicate constantPredicate(bool value) => _ConstantPredicate(value);
+
+/// Compares two columns, for example a join's foreign and primary key.
+Predicate columnEquals(
+  ColumnMeta left,
+  ColumnMeta right, {
+  String? leftQualifier,
+  String? rightQualifier,
+}) => _ColumnComparePredicate(
+  left,
+  right,
+  leftQualifier: leftQualifier,
+  rightQualifier: rightQualifier,
+);

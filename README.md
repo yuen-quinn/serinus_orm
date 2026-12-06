@@ -30,6 +30,7 @@ Implemented:
 - migration runner with history table
 - automatic schema diff and Dart migration generation
 - relation loading with `include` (hasMany / hasOne / belongsTo)
+- typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
@@ -76,6 +77,75 @@ final post = await Posts
 ```
 
 An include adds one batch query per relation, not one query per parent row.
+
+## Joins
+
+Joins are built from relations, so the `ON` condition comes from the declared
+keys and never from SQL strings.
+
+```dart
+final posts = await Posts
+    .join(
+      Posts.author,
+      alias: 'author',
+      where: (author) => author.role.eq(Role.admin),
+    )
+    .toList();
+```
+
+`where` filters after the join. Use `on` instead when the predicate belongs in
+the `ON` clause. The joined table is filtered with its own soft-delete column
+unless `withDeleted: true` is passed.
+
+```dart
+final users = await Users
+    .join(
+      Users.posts,
+      type: JoinType.left,
+      where: (post) => post.published.eq(true),
+    )
+    .distinct()
+    .toList();
+```
+
+A `hasMany` join repeats the parent row. Add `distinct()` when the result is a
+list of parents.
+
+Project base and joined columns with `selectJoin`:
+
+```dart
+final rows = await Posts
+    .selectJoin(
+      Posts.author,
+      (post, author) => [
+        post.title.named('title'),
+        author.email.named('email'),
+      ],
+      alias: 'author',
+    )
+    .toList();
+```
+
+For self-joins or custom predicates, alias the base table and read qualified
+fields:
+
+```dart
+final query = Posts
+    .query()
+    .alias('p')
+    .join(Posts.author, alias: 'a');
+
+final author = query.joinFields(Posts.author, alias: 'a');
+
+final rows = await query
+    .wherePredicate(author.role.eq(Role.admin))
+    .orderByClause(author.email.asc())
+    .toList();
+```
+
+`JoinType` provides `inner`, `left`, `right`, `full` and `cross`. `count()` uses
+`COUNT(DISTINCT base.id)` when joins are present. Joins are not allowed on
+`update()` or `delete()`.
 
 ## Projections and aggregates
 

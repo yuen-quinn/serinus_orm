@@ -8,6 +8,40 @@ import 'relation.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
 
+/// SQL join kinds supported by [EntityQuery.join].
+enum JoinType {
+  inner('INNER JOIN'),
+  left('LEFT JOIN'),
+  right('RIGHT JOIN'),
+  full('FULL JOIN'),
+  cross('CROSS JOIN');
+
+  const JoinType(this.sql);
+
+  final String sql;
+}
+
+/// One joined table with its alias and `ON` conditions.
+final class JoinSpec {
+  const JoinSpec({
+    required this.relation,
+    required this.target,
+    required this.alias,
+    required this.type,
+    required this.on,
+    required this.fields,
+  });
+
+  final RelationRef<dynamic, dynamic, dynamic> relation;
+  final EntityMeta<dynamic> target;
+  final String alias;
+  final JoinType type;
+  final List<Predicate> on;
+
+  /// Qualified typed fields for [target].
+  final dynamic fields;
+}
+
 /// A lazy query over one entity table.
 final class EntityQuery<T> {
   EntityQuery(
@@ -21,6 +55,9 @@ final class EntityQuery<T> {
     bool skipLocked = false,
     bool withDeleted = false,
     List<RelationRef<T, dynamic, dynamic>> includes = const [],
+    String? alias,
+    List<JoinSpec> joins = const [],
+    bool distinct = false,
   }) : _where = where,
        _orderBy = orderBy,
        _limit = limit,
@@ -28,7 +65,10 @@ final class EntityQuery<T> {
        _forUpdate = forUpdate,
        _skipLocked = skipLocked,
        _withDeleted = withDeleted,
-       _includes = includes;
+       _includes = includes,
+       _alias = alias,
+       _joins = joins,
+       _distinct = distinct;
 
   final OrmSession session;
   final EntityMeta<T> meta;
@@ -41,6 +81,11 @@ final class EntityQuery<T> {
   final bool _skipLocked;
   final bool _withDeleted;
   final List<RelationRef<T, dynamic, dynamic>> _includes;
+
+  /// Optional alias for the base table.
+  final String? _alias;
+  final List<JoinSpec> _joins;
+  final bool _distinct;
 
   EntityQuery<T> where(Predicate predicate) =>
       _copyWith(where: [..._where, predicate]);
@@ -58,6 +103,146 @@ final class EntityQuery<T> {
   /// Includes rows marked as soft-deleted.
   EntityQuery<T> withDeleted() => _copyWith(withDeleted: true);
 
+  /// Aliases the base table, for example `FROM "posts" AS "p"`.
+  EntityQuery<T> alias(String alias) {
+    if (alias.isEmpty) {
+      throw ArgumentError.value(alias, 'alias', 'Must not be empty');
+    }
+    return _copyWith(alias: alias);
+  }
+
+  /// Selects distinct base rows.
+  ///
+  /// Useful when a `hasMany` join would otherwise repeat the parent row.
+  EntityQuery<T> distinct() => _copyWith(distinct: true);
+
+  /// Adds an `INNER`, `LEFT`, `RIGHT`, `FULL` or `CROSS` join.
+  ///
+  /// The `ON` condition is derived from [relation]'s keys. [on] adds extra join
+  /// conditions, while [where] filters rows after the join.
+  ///
+  /// ```dart
+  /// final posts = await Posts
+  ///     .join(
+  ///       Posts.author,
+  ///       alias: 'author',
+  ///       where: (author) => author.role.eq(Role.admin),
+  ///     )
+  ///     .toList();
+  /// ```
+  EntityQuery<T> join<R, F>(
+    RelationRef<T, R, F> relation, {
+    JoinType type = JoinType.inner,
+    String? alias,
+    Predicate Function(F fields)? on,
+    Predicate Function(F fields)? where,
+    bool withDeleted = false,
+  }) {
+    if (type == JoinType.cross && on != null) {
+      throw ArgumentError('A CROSS JOIN does not accept an ON condition');
+    }
+
+    final joinAlias = alias ?? OrmNaming.table(relation.target.table);
+    if (_joins.any((join) => join.alias == joinAlias)) {
+      throw ArgumentError.value(
+        joinAlias,
+        'alias',
+        'A join with this alias already exists',
+      );
+    }
+
+    final qualified = relation.aliasedFields(joinAlias);
+    final conditions = <Predicate>[];
+    if (type != JoinType.cross) {
+      conditions.addAll(_relationPredicates(relation, joinAlias));
+      if (!withDeleted) {
+        for (final column in relation.target.columns) {
+          if (!column.softDelete) continue;
+          conditions.add(
+            nullPredicate(column, isNull: true, qualifier: joinAlias),
+          );
+        }
+      }
+      if (on != null) conditions.add(on(qualified));
+    }
+
+    final extraWhere = <Predicate>[
+      ..._where,
+      if (where != null) where(qualified),
+    ];
+
+    return _copyWith(
+      where: extraWhere,
+      joins: [
+        ..._joins,
+        JoinSpec(
+          relation: relation,
+          target: relation.target,
+          alias: joinAlias,
+          type: type,
+          on: conditions,
+          fields: qualified,
+        ),
+      ],
+    );
+  }
+
+  /// Returns the qualified field set for a join added with [join].
+  F fields<R, F>(RelationRef<T, R, F> relation, {String? alias}) =>
+      _findJoin(relation, alias).fields as F;
+
+  /// Creates a projection that can select columns from the base entity and a
+  /// joined relation.
+  ///
+  /// The join must be added first with [join].
+  ProjectedQuery<T, B> projectWith<B, R, F>(
+    B fields,
+    RelationRef<T, R, F> relation, {
+    String? alias,
+    required List<Selection> Function(B base, F joined) selections,
+  }) {
+    final joined = _findJoin(relation, alias).fields as F;
+    return ProjectedQuery<T, B>(this, fields, selections(fields, joined));
+  }
+
+  JoinSpec _findJoin<R, F>(RelationRef<T, R, F> relation, String? alias) {
+    final targetAlias = alias ?? OrmNaming.table(relation.target.table);
+    for (final join in _joins) {
+      if (join.alias == targetAlias &&
+          identical(join.target, relation.target)) {
+        return join;
+      }
+    }
+    throw StateError(
+      'No join on ${relation.target.table} with alias "$targetAlias". '
+      'Call join(${relation.property}) first.',
+    );
+  }
+
+  List<Predicate> _relationPredicates(
+    RelationRef<T, dynamic, dynamic> relation,
+    String joinAlias,
+  ) {
+    final baseAlias = _baseQualifier;
+    late final ColumnMeta left;
+    late final ColumnMeta right;
+    if (relation.kind == RelationKind.belongsTo) {
+      left = meta.column(relation.foreignKey);
+      right = relation.target.column(relation.localKey);
+    } else {
+      left = meta.column(relation.localKey);
+      right = relation.target.column(relation.foreignKey);
+    }
+    return [
+      columnEquals(
+        left,
+        right,
+        leftQualifier: baseAlias,
+        rightQualifier: joinAlias,
+      ),
+    ];
+  }
+
   /// Loads [relation] after the parent rows are fetched.
   ///
   /// Each include adds one batch query per relation, never one query per row.
@@ -73,6 +258,9 @@ final class EntityQuery<T> {
     bool? skipLocked,
     bool? withDeleted,
     List<RelationRef<T, dynamic, dynamic>>? includes,
+    String? alias,
+    List<JoinSpec>? joins,
+    bool? distinct,
   }) {
     return EntityQuery<T>(
       session,
@@ -85,6 +273,9 @@ final class EntityQuery<T> {
       skipLocked: skipLocked ?? _skipLocked,
       withDeleted: withDeleted ?? _withDeleted,
       includes: includes ?? _includes,
+      alias: alias ?? _alias,
+      joins: joins ?? _joins,
+      distinct: distinct ?? _distinct,
     );
   }
 
@@ -172,6 +363,9 @@ final class EntityQuery<T> {
       skipLocked: _skipLocked,
       withDeleted: _withDeleted,
       includes: _includes,
+      alias: _alias,
+      joins: _joins,
+      distinct: _distinct,
     );
     final rows = await query.toList();
     final hasMore = rows.length > limit;
@@ -185,9 +379,21 @@ final class EntityQuery<T> {
 
   Future<int> count() async {
     final builder = SqlBuilder();
+    _configureBuilder(builder);
+    final buffer = StringBuffer('SELECT ');
+    if (_joins.isEmpty) {
+      buffer.write('COUNT(*)');
+    } else {
+      buffer.write(
+        'COUNT(DISTINCT ${_baseQualifierSql()}'
+        '.${quoteIdentifier(meta.primaryKey.name)})',
+      );
+    }
+    buffer
+      ..write(' AS "count" FROM ')
+      ..write(_fromTable())
+      ..write(_joinClause(builder));
     final where = _compileWhere(builder);
-    final buffer = StringBuffer('SELECT COUNT(*) AS "count" FROM ')
-      ..write(_table());
     if (where != null) buffer.write(' WHERE $where');
 
     final result = await session.execute(
@@ -199,8 +405,11 @@ final class EntityQuery<T> {
 
   Future<bool> exists() async {
     final builder = SqlBuilder();
+    _configureBuilder(builder);
+    final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')
+      ..write(_fromTable())
+      ..write(_joinClause(builder));
     final where = _compileWhere(builder);
-    final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')..write(_table());
     if (where != null) buffer.write(' WHERE $where');
     buffer.write(' LIMIT 1');
 
@@ -216,6 +425,7 @@ final class EntityQuery<T> {
   /// `updated_at` is refreshed automatically and `version` is incremented for
   /// entities that declare those columns.
   Future<int> update(List<Assignment> assignments) async {
+    _rejectMutationsWithJoins('update');
     if (assignments.isEmpty) {
       throw ArgumentError.value(assignments, 'assignments', 'Cannot be empty');
     }
@@ -268,6 +478,7 @@ final class EntityQuery<T> {
 
   /// Deletes matching rows and returns the number of affected rows.
   Future<int> delete() async {
+    _rejectMutationsWithJoins('delete');
     if (_where.isEmpty) {
       throw OrmUnsafeMutationError(
         'Refusing to delete every ${meta.type} row. Add a where(...) clause.',
@@ -282,8 +493,23 @@ final class EntityQuery<T> {
   }
 
   String _selectSql(SqlBuilder builder, {int? limitOverride}) {
+    if (_forUpdate && _joins.isNotEmpty) {
+      throw UnsupportedError('FOR UPDATE cannot be combined with joins');
+    }
+
+    _configureBuilder(builder);
+    final buffer = StringBuffer('SELECT ');
+    if (_distinct) buffer.write('DISTINCT ');
+    if (_joins.isEmpty && _alias == null) {
+      buffer.write('*');
+    } else {
+      buffer.write(_baseStar());
+    }
+    buffer
+      ..write(' FROM ')
+      ..write(_fromTable())
+      ..write(_joinClause(builder));
     final where = _compileWhere(builder);
-    final buffer = StringBuffer('SELECT * FROM ${_table()}');
     if (where != null) buffer.write(' WHERE $where');
 
     if (_orderBy.isNotEmpty) {
@@ -321,7 +547,52 @@ final class EntityQuery<T> {
         .join(' AND ');
   }
 
+  String get _baseQualifier => _alias ?? OrmNaming.table(meta.table);
+
+  String _baseQualifierSql() => quoteIdentifier(_baseQualifier);
+
+  String _baseStar() => '${_baseQualifierSql()}.*';
+
+  void _configureBuilder(SqlBuilder builder) {
+    if (_joins.isEmpty && _alias == null) return;
+    builder.setEntityQualifier(meta, _baseQualifier);
+    for (final join in _joins) {
+      builder.setEntityQualifier(join.target, join.alias, overwrite: false);
+    }
+  }
+
+  String _joinClause(SqlBuilder builder) {
+    final buffer = StringBuffer();
+    for (final join in _joins) {
+      buffer
+        ..write(' ${join.type.sql} ')
+        ..write(quoteTable(join.target.table, schema: join.target.schema))
+        ..write(' AS ')
+        ..write(quoteIdentifier(join.alias));
+      if (join.type == JoinType.cross) continue;
+      final on = join.on
+          .map((predicate) => predicate.compile(builder))
+          .join(' AND ');
+      buffer.write(' ON $on');
+    }
+    return buffer.toString();
+  }
+
+  void _rejectMutationsWithJoins(String operation) {
+    if (_joins.isEmpty && _alias == null) return;
+    throw UnsupportedError(
+      '$operation() cannot be combined with joins or a base table alias. '
+      'Filter the base rows first and run the mutation on a plain query.',
+    );
+  }
+
   String _table() => quoteTable(meta.table, schema: meta.schema);
+
+  String _fromTable() {
+    final table = _table();
+    if (_alias == null) return table;
+    return '$table AS ${quoteIdentifier(_alias)}';
+  }
 }
 
 /// A query that returns selected columns and aggregates.
@@ -330,7 +601,7 @@ final class ProjectedQuery<T, F> {
     this._source,
     this.fields,
     this._selections, {
-    List<ColumnMeta> groupBy = const [],
+    List<Field<Object?>> groupBy = const [],
     List<Predicate> having = const [],
     List<SelectionOrder> orderBy = const [],
     int? limit,
@@ -344,16 +615,14 @@ final class ProjectedQuery<T, F> {
   final EntityQuery<T> _source;
   final F fields;
   final List<Selection> _selections;
-  final List<ColumnMeta> _groupBy;
+  final List<Field<Object?>> _groupBy;
   final List<Predicate> _having;
   final List<SelectionOrder> _orderBy;
   final int? _limit;
   final int? _offset;
 
   ProjectedQuery<T, F> groupBy(List<Field<Object?>> Function(F fields) group) {
-    return _copyWith(
-      groupBy: [..._groupBy, ...group(fields).map((field) => field.column)],
-    );
+    return _copyWith(groupBy: [..._groupBy, ...group(fields)]);
   }
 
   ProjectedQuery<T, F> having(Predicate Function(F fields) predicate) {
@@ -390,7 +659,7 @@ final class ProjectedQuery<T, F> {
   }
 
   ProjectedQuery<T, F> _copyWith({
-    List<ColumnMeta>? groupBy,
+    List<Field<Object?>>? groupBy,
     List<Predicate>? having,
     List<SelectionOrder>? orderBy,
     int? limit,
@@ -417,18 +686,24 @@ final class ProjectedQuery<T, F> {
       );
     }
     if (_source._forUpdate &&
-        (_groupBy.isNotEmpty ||
+        (_source._joins.isNotEmpty ||
+            _groupBy.isNotEmpty ||
             _selections.any((selection) => selection is AggregateSelection))) {
       throw UnsupportedError(
-        'FOR UPDATE cannot be combined with aggregates or GROUP BY',
+        'FOR UPDATE cannot be combined with joins, aggregates or GROUP BY',
       );
     }
 
-    final buffer = StringBuffer('SELECT ')
+    _source._configureBuilder(builder);
+    final buffer = StringBuffer('SELECT ');
+    if (_source._distinct) buffer.write('DISTINCT ');
+    buffer
       ..write(
         _selections.map((selection) => selection.compile(builder)).join(', '),
       )
-      ..write(' FROM ${_source._table()}');
+      ..write(' FROM ')
+      ..write(_source._fromTable())
+      ..write(_source._joinClause(builder));
 
     final where = _source._compileWhere(builder);
     if (where != null) buffer.write(' WHERE $where');
@@ -436,7 +711,7 @@ final class ProjectedQuery<T, F> {
     if (_groupBy.isNotEmpty) {
       buffer.write(
         ' GROUP BY '
-        '${_groupBy.map((column) => quoteColumn(column.name)).join(', ')}',
+        '${_groupBy.map((field) => builder.column(field.column, qualifier: field.qualifier)).join(', ')}',
       );
     }
 

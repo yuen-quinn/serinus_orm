@@ -58,12 +58,16 @@ abstract class Expression<T> {
 
 /// A column reference.
 final class ColumnExpression<T> extends Expression<T> {
-  const ColumnExpression(this.column);
+  const ColumnExpression(this.column, {this.qualifier});
 
   final ColumnMeta column;
 
+  /// Optional table alias or name used to qualify the column.
+  final String? qualifier;
+
   @override
-  String compile(SqlBuilder builder) => quoteColumn(column.name);
+  String compile(SqlBuilder builder) =>
+      builder.column(column, qualifier: qualifier);
 }
 
 /// A bound literal value.
@@ -131,11 +135,19 @@ final class BinaryExpression<T> extends Expression<T> {
 /// `<#>` for the negative inner product. Use [Expression.lt]/[Expression.lte]
 /// to filter by distance and [ExpressionOrdering] to order by it.
 final class VectorDistanceExpression extends Expression<double> {
-  const VectorDistanceExpression(this.column, this.metric, this.query);
+  const VectorDistanceExpression(
+    this.column,
+    this.metric,
+    this.query, {
+    this.qualifier,
+  });
 
   final ColumnMeta column;
   final VectorMetric metric;
   final List<double> query;
+
+  /// Optional table alias or name used to qualify the column.
+  final String? qualifier;
 
   @override
   String compile(SqlBuilder builder) {
@@ -147,8 +159,8 @@ final class VectorDistanceExpression extends Expression<double> {
         'Expected $dimensions dimensions',
       );
     }
-    return '(${quoteColumn(column.name)} ${metric.sql} '
-        '${builder.bindVector(query)})';
+    final target = builder.column(column, qualifier: qualifier);
+    return '($target ${metric.sql} ${builder.bindVector(query)})';
   }
 }
 

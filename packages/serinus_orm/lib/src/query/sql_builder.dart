@@ -13,6 +13,36 @@ final class SqlBuilder {
 
   final List<Object?> parameters = [];
 
+  /// Default table qualifier for each entity column.
+  ///
+  /// Joined queries register the base and joined entities here so columns that
+  /// were created without an explicit [Field.qualifier] still compile to
+  /// `"table"."column"`.
+  final Map<ColumnMeta, String> _columnQualifiers = {};
+
+  /// Registers [qualifier] for every column of [meta].
+  ///
+  /// When [overwrite] is false an existing mapping is kept. This lets a
+  /// self-join keep the base table as the default while joined fields use an
+  /// explicit qualifier.
+  void setEntityQualifier(
+    EntityMeta<dynamic> meta,
+    String qualifier, {
+    bool overwrite = true,
+  }) {
+    for (final column in meta.columns) {
+      if (!overwrite && _columnQualifiers.containsKey(column)) continue;
+      _columnQualifiers[column] = qualifier;
+    }
+  }
+
+  /// Quotes [column], using [qualifier], the registered table qualifier, or no
+  /// qualifier at all.
+  String column(ColumnMeta column, {String? qualifier}) {
+    final resolved = qualifier ?? _columnQualifiers[column];
+    return quoteColumn(column.name, qualifier: resolved);
+  }
+
   String bind(Object? value) {
     if (value is VectorParameter) return bindVector(value.values);
     if (inlineLiterals) return _literal(value);
@@ -56,4 +86,8 @@ String quoteTable(String table, {String? schema}) {
   return '${quoteIdentifier(schema)}.$quotedTable';
 }
 
-String quoteColumn(String column) => quoteIdentifier(column);
+String quoteColumn(String column, {String? qualifier}) {
+  final quotedColumn = quoteIdentifier(column);
+  if (qualifier == null || qualifier.isEmpty) return quotedColumn;
+  return '${quoteIdentifier(qualifier)}.$quotedColumn';
+}
