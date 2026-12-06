@@ -12,7 +12,9 @@ final class SqlBuilder {
     this.inlineLiterals = false,
     SqlDialect? dialect,
     this.defaultQualifier,
-  }) : dialect = dialect ?? PostgresDialect.instance;
+    SqlBuilder? nestedIn,
+  }) : dialect = dialect ?? PostgresDialect.instance,
+       _nested = nestedIn;
 
   /// When true, values are rendered as escaped literals instead of `$n`
   /// placeholders. PostgreSQL utility statements (DDL) do not accept bind
@@ -26,10 +28,7 @@ final class SqlBuilder {
   final List<Object?> parameters = [];
 
   /// Outer builder used to share numbering with an embedded subquery.
-  SqlBuilder? _nested;
-
-  /// Links this nested builder to the statement that embeds it.
-  set nestedIn(SqlBuilder? outer) => _nested = outer;
+  final SqlBuilder? _nested;
 
   /// Default qualifier applied to columns that have none of their own.
   ///
@@ -70,11 +69,17 @@ final class SqlBuilder {
   /// Binds through the outer builder when a nested statement is being rendered,
   /// so its `$n` placeholders continue the outer numbering instead of restarting.
   String _bind(Object? value) {
+    // A nested statement never owns parameters: it adds the value to the outer
+    // statement and reuses the outer placeholder, so numbering stays continuous
+    // for CTEs, subqueries and set operations alike.
     final nested = _nested;
     if (nested != null) return nested.bind(value);
     parameters.add(value);
-    return dialect.placeholder(parameters.length);
+    return placeholderAt(parameters.length);
   }
+
+  /// Placeholder for the [index]-th parameter of this statement.
+  String placeholderAt(int index) => dialect.placeholder(index);
 
   static String _literal(Object? value) {
     if (value == null) return 'NULL';

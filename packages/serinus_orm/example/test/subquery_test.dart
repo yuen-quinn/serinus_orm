@@ -54,4 +54,29 @@ void main() {
       'AND "role" = \$3',
     );
   });
+
+  test('generated gateway supports CTEs and typed projections', () async {
+    final session = _Session();
+    OrmContext.setDefault(session);
+
+    final cte = Users.query()
+        .where((u) => u.role.eq(Role.admin))
+        .select((u) => [u.id.named('id')]);
+    expect(cte, isA<CteSource>());
+
+    final plan = Posts.query()
+        .withCte('admins', cte)
+        .where((p) => p.published.eq(true))
+        .select((p) => [p.id.named('id'), p.title.named('title')])
+        .toQueryPlan();
+
+    expect(plan.parameters, [true, Role.admin.name]);
+    expect(
+      plan.sql,
+      contains(
+        'WITH "admins" AS (SELECT "id" AS "id" FROM "users" '
+        'WHERE "role" = \$2)',
+      ),
+    );
+  });
 }

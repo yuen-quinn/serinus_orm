@@ -1,7 +1,9 @@
 import 'column_ref.dart';
+import 'entity_query.dart' show SetOperation;
 import 'predicate.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
+import 'typed_query.dart';
 
 /// Compiles a `SELECT` from a FROM/WHERE fragment.
 ///
@@ -23,8 +25,11 @@ final class SelectCompiler {
     bool skipLocked = false,
     String? groupBy,
     String? having,
+    List<Cte> ctes = const [],
+    List<SetOperation> setOperations = const [],
   }) {
-    final buffer = StringBuffer('SELECT ');
+    final buffer = StringBuffer();
+    buffer.write('SELECT ');
     if (distinctOn != null) {
       buffer.write('DISTINCT ON ($distinctOn) ');
     } else if (distinct) {
@@ -34,6 +39,12 @@ final class SelectCompiler {
       ..write(target)
       ..write(' FROM ')
       ..write(fromWhere);
+
+    for (final operation in setOperations) {
+      buffer
+        ..write(' ${operation.operator.sql} ')
+        ..write(operation.query.compileScalar(builder));
+    }
 
     if (groupBy != null) buffer.write(' GROUP BY $groupBy');
     if (having != null) buffer.write(' HAVING $having');
@@ -48,8 +59,42 @@ final class SelectCompiler {
       buffer.write(builder.dialect.forUpdate(skipLocked: skipLocked));
     }
 
-    return buffer.toString();
+    final body = buffer.toString();
+    if (ctes.isEmpty) return body;
+
+    // CTEs are rendered last so their parameters follow the outer WHERE and
+    // every placeholder already emitted stays in order.
+    final cteBuffer = StringBuffer();
+    _writeCtes(builder, cteBuffer, ctes);
+    return '$cteBuffer$body';
   }
+
+  /// Emits `WITH name AS (SELECT ...), ...` before a statement.
+  static void _writeCtes(
+    SqlBuilder builder,
+    StringBuffer buffer,
+    List<Cte> ctes,
+  ) {
+    if (ctes.isEmpty) return;
+    final parts = [
+      for (final cte in ctes)
+        '${builder.dialect.quoteIdentifier(cte.name)} AS ('
+            '${cte.source.compileCte(builder)})',
+    ];
+    buffer
+      ..write('WITH ')
+      ..write(parts.join(', '))
+      ..write(' ');
+  }
+
+  /// Compiles the `COUNT` target for a query.
+  static String count(
+    SqlBuilder builder,
+    String key, {
+    required bool distinct,
+  }) =>
+      'COUNT(${distinct ? 'DISTINCT $key' : '*'}) '
+      'AS ${builder.dialect.quoteIdentifier('count')}';
 
   /// Renders selections joined by `, `.
   static String selections(SqlBuilder builder, List<Selection> selections) =>

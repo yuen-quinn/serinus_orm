@@ -39,6 +39,8 @@ Implemented:
 - optional SQL logging with elapsed time (`logQueries`, `queryLogger`)
 - `EXISTS` / `NOT EXISTS` / `IN` subqueries sharing parameter numbering
 - `whereIf` / `whereAll` / `whereAny`, `distinctOn`, typed `CASE` / `COALESCE`
+- CTEs (`withCte`) and set operations (`union`, `intersect`, `except`)
+- typed projections with `RowMapper` (`toTypedList`, `firstTypedOrNull`)
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
@@ -47,9 +49,7 @@ Implemented:
 
 Not implemented yet:
 
-- CTEs (`WITH`)
-- UNION / INTERSECT / EXCEPT
-- typed projection results (`selectAs<T>`)
+- generated `@Projection` classes (map rows with `RowMapper` instead)
 - full-text search helpers
 
 ## Query example
@@ -182,7 +182,7 @@ final rows = await query
 `belongsTo` join still compiles to `COUNT(*)`. Joins are not allowed on
 `update()` or `delete()`.
 
-## Subqueries and conditional filters
+## Subqueries, CTEs and typed results
 
 `whereExists`, `whereNotExists` and `whereInSubquery` embed a query without any
 SQL strings. Parameters from the outer and inner statement are numbered
@@ -247,6 +247,54 @@ final rows = await Posts.query()
 ```
 
 `SqlFunctions` also exposes `coalesceOf`, `greatest`, `least` and `count`.
+
+```dart
+final postsQuery = Posts.query()
+    .where((p) => p.published.eq(true))
+    .select((p) => [p.id.named('id')])
+    .toQueryPlan();
+
+final la = Posts.query().where((p) => p.title.ilike('%live%')).select(
+  (p) => [p.id.named('id')],
+);
+
+final rows = await Posts.query()
+    .union(
+      la,
+      operator: SetOperator.unionAll,
+    )
+    .toList();
+```
+
+`SetOperator` provides `union`, `unionAll`, `intersect`, `intersectAll`,
+`except` and `exceptAll`. Both sides must declare a selection.
+
+`WITH name AS (...)` wraps a projected query:
+
+```dart
+final admins = Users.query()
+    .where((u) => u.role.eq(Role.admin))
+    .select((u) => [u.id.named('id')]);
+
+final feed = await Posts.query()
+    .withCte('admins', admins)
+    .where((p) => p.published.eq(true))
+    .toList();
+```
+
+CTEs are emitted before the outer `SELECT` and share its parameter numbering.
+A CTE cannot be nested inside `EXISTS` / `IN`; declare it on the outermost query.
+
+Typed projections map `DbRow` into application types:
+
+```dart
+final emails = await Users.query()
+    .select((u) => [u.id.named('id'), u.email.named('email')])
+    .toTypedList(const UserEmailMapper());
+```
+
+Implement `RowMapper<T>` (generated projection classes do this) to control the
+mapping. `firstTypedOrNull` returns `null` when nothing matched.
 
 `EntityQuery` and `ProjectedQuery` implement `SubquerySource`, so either can be
 used inside `EXISTS` or `IN`. `FOR UPDATE` is rejected inside a subquery.

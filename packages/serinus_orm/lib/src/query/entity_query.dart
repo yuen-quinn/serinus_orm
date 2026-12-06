@@ -11,6 +11,7 @@ import 'relation.dart';
 import 'select_compiler.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
+import 'typed_query.dart';
 
 /// SQL join kinds supported by [EntityQuery.join].
 enum JoinType {
@@ -47,7 +48,7 @@ final class JoinSpec {
 }
 
 /// A lazy query over one entity table.
-final class EntityQuery<T> implements SubquerySource {
+final class EntityQuery<T> implements SubquerySource, CteSource {
   EntityQuery(
     this.session,
     this.meta, {
@@ -63,7 +64,12 @@ final class EntityQuery<T> implements SubquerySource {
     List<JoinSpec> joins = const [],
     bool distinct = false,
     List<ColumnRef> distinctOn = const [],
-  }) : _spec = QuerySpec<T>(
+    List<Cte> ctes = const [],
+    List<SetOperation> setOperations = const [],
+    Selection? output,
+    void Function(void Function(dynamic fields) receive)? fieldsSetter,
+  }) : _fieldsSetter = fieldsSetter,
+       _spec = QuerySpec<T>(
          session: session,
          meta: meta,
          where: where,
@@ -77,8 +83,16 @@ final class EntityQuery<T> implements SubquerySource {
          joins: joins,
          distinct: distinct,
          distinctOn: distinctOn,
+         ctes: ctes,
+         setOperations: setOperations,
+         output: output,
        ),
-       _includes = includes;
+       _includes = includes {
+    assert(
+      output == null || setOperations.isEmpty,
+      'A query with a custom output cannot take part in a set operation',
+    );
+  }
 
   final OrmSession session;
 
@@ -87,6 +101,11 @@ final class EntityQuery<T> implements SubquerySource {
 
   final QuerySpec<T> _spec;
   final List<RelationRef<T, dynamic, dynamic>> _includes;
+
+  /// Installs the typed field set, so [select] works from a plain query.
+  ///
+  /// Generated gateways pass this closure, and every derived query keeps it.
+  final void Function(void Function(dynamic fields) receive)? _fieldsSetter;
 
   EntityQuery<T> where(Predicate predicate) =>
       _withSpec(_spec.copyWith(where: [..._spec.where, predicate]));
@@ -142,7 +161,7 @@ final class EntityQuery<T> implements SubquerySource {
   /// Compiles to PostgreSQL `DISTINCT ON (...)`.
   EntityQuery<T> distinctOn(List<Field<Object?>> fields) {
     if (fields.isEmpty) {
-      throw ArgumentError.value(fields, 'fields', 'Cannot be empty');
+      throw ArgumentError.value(fields, 'fields', 'Must not be empty');
     }
     return _withSpec(
       _spec.copyWith(distinctOn: fields.map((field) => field.ref).toList()),
@@ -305,6 +324,10 @@ final class EntityQuery<T> implements SubquerySource {
       joins: next.joins,
       distinct: next.distinct,
       distinctOn: next.distinctOn,
+      ctes: next.ctes,
+      setOperations: next.setOperations,
+      output: next.output,
+      fieldsSetter: _fieldsSetter,
     );
   }
 
@@ -326,6 +349,55 @@ final class EntityQuery<T> implements SubquerySource {
     SubquerySource subquery,
   ) => where(InSubqueryPredicate(column.ref, subquery));
 
+  /// Declares `WITH name AS (subquery)` in front of this query.
+  ///
+  /// The subquery must be a projected query, so the CTE exposes named columns.
+  EntityQuery<T> withCte(String name, CteSource subquery) {
+    if (name.trim().isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Must not be empty');
+    }
+    return _withSpec(
+      _spec.copyWith(ctes: [..._spec.ctes, Cte(name, subquery)]),
+    );
+  }
+
+  /// Combines this query with another using a set operator.
+  ///
+  /// Both queries must declare an explicit selection. The result keeps this
+  /// query's mapping.
+  EntityQuery<T> union(
+    SubquerySource other, {
+    SetOperator operator = SetOperator.union,
+  }) => _withSpec(
+    _spec.copyWith(
+      setOperations: [..._spec.setOperations, SetOperation(operator, other)],
+    ),
+  );
+
+  /// Starts a typed projection using the generated field set.
+  ///
+  /// Hand-written queries pass fields explicitly with [project].
+  ProjectedQuery<T, F> select<F>(
+    List<Selection> Function(F fields) selections,
+  ) {
+    final setter = _fieldsSetter;
+    if (setter == null) {
+      throw StateError(
+        'select() needs a generated field set. Use project(fields, selections) '
+        'for hand-written metadata.',
+      );
+    }
+    dynamic captured;
+    setter((fields) => captured = fields);
+    final fields = captured as F;
+    return ProjectedQuery<T, F>(this, fields, selections(fields));
+  }
+
+  /// Compiles the row query for `WITH name AS (...)`.
+  @override
+  String compileCte(SqlBuilder outer) =>
+      _selectSql(_spec.createBuilder(embeddedIn: outer));
+
   /// Compiles this query as a subquery, without FOR UPDATE.
   ///
   /// Used by `whereExists`, `whereNotExists` and `whereInSubquery`. The
@@ -336,7 +408,10 @@ final class EntityQuery<T> implements SubquerySource {
     if (_spec.forUpdate) {
       throw UnsupportedError('FOR UPDATE cannot be used inside a subquery');
     }
-    return _selectSql(_spec.createBuilder(nestedIn: outer));
+    if (_spec.ctes.isNotEmpty) {
+      throw UnsupportedError('A CTE cannot be nested inside another subquery');
+    }
+    return _selectSql(_spec.createBuilder(embeddedIn: outer));
   }
 
   Future<List<T>> toList() async {
@@ -431,14 +506,17 @@ final class EntityQuery<T> implements SubquerySource {
   Future<int> count() async {
     final builder = _spec.createBuilder();
     final distinct = !_swappable;
-    final target =
-        'COUNT(${distinct ? 'DISTINCT ${_countKey(builder)}' : '*'}) '
-        'AS ${builder.dialect.quoteIdentifier('count')}';
+    final target = SelectCompiler.count(
+      builder,
+      _countKey(builder),
+      distinct: distinct,
+    );
     final sql = SelectCompiler.compile(
       builder,
       target: target,
       distinct: false,
       fromWhere: _spec.fromWhere(builder),
+      ctes: _spec.ctes,
     );
     final result = await session.execute(sql, parameters: builder.parameters);
     return result.rows.first.getInt('count');
@@ -456,6 +534,7 @@ final class EntityQuery<T> implements SubquerySource {
       distinct: false,
       fromWhere: _spec.fromWhere(builder),
       limit: 1,
+      ctes: _spec.ctes,
     );
     final result = await session.execute(sql, parameters: builder.parameters);
     return result.rows.isNotEmpty;
@@ -528,7 +607,8 @@ final class EntityQuery<T> implements SubquerySource {
     final versionColumn = meta.versionColumn;
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
       sets.add(
-        '${builder.column(versionColumn)} = ${builder.column(versionColumn)} + 1',
+        '${builder.column(versionColumn)} = '
+        '${builder.column(versionColumn)} + 1',
       );
     }
 
@@ -560,13 +640,18 @@ final class EntityQuery<T> implements SubquerySource {
     if (_spec.forUpdate && _spec.hasJoins) {
       throw UnsupportedError('FOR UPDATE cannot be combined with joins');
     }
+    if (_spec.forUpdate && _spec.setOperations.isNotEmpty) {
+      throw UnsupportedError(
+        'FOR UPDATE cannot be combined with UNION/INTERSECT/EXCEPT',
+      );
+    }
     if (_spec.distinct && _spec.distinctOn.isNotEmpty) {
       throw StateError('distinct() and distinctOn() cannot be combined');
     }
 
     return SelectCompiler.compile(
       builder,
-      target: _spec.qualifiesBase ? _spec.baseStar(builder) : '*',
+      target: _targetSql(builder),
       distinct: _spec.distinct,
       distinctOn: _spec.distinctOn.isEmpty
           ? null
@@ -577,7 +662,15 @@ final class EntityQuery<T> implements SubquerySource {
       offset: _spec.offset,
       forUpdate: _spec.forUpdate,
       skipLocked: _spec.skipLocked,
+      ctes: _spec.ctes,
+      setOperations: _spec.setOperations,
     );
+  }
+
+  String _targetSql(SqlBuilder builder) {
+    final output = _spec.output;
+    if (output != null) return output.compile(builder);
+    return _spec.qualifiesBase ? _spec.baseStar(builder) : '*';
   }
 
   void _rejectMutationsWithJoins(String operation) {
@@ -590,7 +683,7 @@ final class EntityQuery<T> implements SubquerySource {
 }
 
 /// A query that returns selected columns and aggregates.
-final class ProjectedQuery<T, F> implements SubquerySource {
+final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
   ProjectedQuery(
     this._source,
     this.fields,
@@ -647,12 +740,20 @@ final class ProjectedQuery<T, F> implements SubquerySource {
   /// Compiled SQL for this projected query.
   String toSql() => toQueryPlan().sql;
 
+  /// Compiles the query used by `WITH name AS (...)`.
+  @override
+  String compileCte(SqlBuilder outer) =>
+      _sql(_spec.createBuilder(embeddedIn: outer));
+
   @override
   String compileScalar([SqlBuilder? outer]) {
     if (_spec.forUpdate) {
       throw UnsupportedError('FOR UPDATE cannot be used inside a subquery');
     }
-    return _sql(_spec.createBuilder(nestedIn: outer));
+    if (_spec.ctes.isNotEmpty) {
+      throw UnsupportedError('A CTE cannot be nested inside another subquery');
+    }
+    return _sql(_spec.createBuilder(embeddedIn: outer));
   }
 
   Future<List<DbRow>> toList() async {
@@ -672,6 +773,18 @@ final class ProjectedQuery<T, F> implements SubquerySource {
     );
     if (result.rows.isEmpty) return null;
     return result.rows.first;
+  }
+
+  /// Maps every row to [R], for example a generated projection class.
+  Future<List<R>> toTypedList<R>(RowMapper<R> mapper) async {
+    final rows = await toList();
+    return [for (final row in rows) mapper.fromRow(row)];
+  }
+
+  /// Maps the first row to [R], or returns `null`.
+  Future<R?> firstTypedOrNull<R>(RowMapper<R> mapper) async {
+    final row = await firstOrNull();
+    return row == null ? null : mapper.fromRow(row);
   }
 
   ProjectedQuery<T, F> _copyWith({
@@ -730,6 +843,16 @@ final class ProjectedQuery<T, F> implements SubquerySource {
       offset: _offset ?? _spec.offset,
       forUpdate: _spec.forUpdate,
       skipLocked: _spec.skipLocked,
+      ctes: _spec.ctes,
+      setOperations: _spec.setOperations,
     );
   }
+}
+
+/// One set operation chained after a query.
+final class SetOperation {
+  const SetOperation(this.operator, this.query);
+
+  final SetOperator operator;
+  final SubquerySource query;
 }

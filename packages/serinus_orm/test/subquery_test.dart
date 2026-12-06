@@ -229,6 +229,141 @@ void main() {
     expect(expr.compile(SqlBuilder()), 'coalesce("title", \$1)');
   });
 
+  test('withCte emits a parameterised WITH clause', () {
+    final plan = posts()
+        .withCte(
+          'active_users',
+          users()
+              .where(joinUserFields.role.eq('admin'))
+              .project(
+                joinUserFields,
+                (u) => [u.id.named('id'), u.email.named('email')],
+              ),
+        )
+        .where(joinPostFields.published.eq(true))
+        .toQueryPlan();
+
+    // The outer statement owns parameter 1, so the CTE body uses $2.
+    expect(
+      plan.sql,
+      'WITH "active_users" AS (SELECT "id" AS "id", "email" AS "email" '
+      'FROM "users" WHERE "role" = \$2 AND "deleted_at" IS NULL) '
+      'SELECT * FROM "posts" WHERE "published" = \$1',
+    );
+    expect(plan.parameters, [true, 'admin']);
+  });
+
+  test('multiple CTEs are comma separated', () {
+    final plan = posts()
+        .withCte(
+          'a',
+          users().project(joinUserFields, (u) => [u.id.named('id')]),
+        )
+        .withCte(
+          'b',
+          posts().project(joinPostFields, (p) => [p.id.named('id')]),
+        )
+        .toQueryPlan();
+
+    expect(
+      plan.sql,
+      'WITH "a" AS (SELECT "id" AS "id" FROM "users" '
+      'WHERE "deleted_at" IS NULL), '
+      '"b" AS (SELECT "id" AS "id" FROM "posts") SELECT * FROM "posts"',
+    );
+  });
+
+  test('union combines two typed selections', () {
+    final plan = posts()
+        .where(joinPostFields.published.eq(true))
+        .project(joinPostFields, (p) => [p.id.named('id')])
+        .toQueryPlan();
+
+    final postsQuery = posts().project(
+      joinPostFields,
+      (p) => [p.id.named('id')],
+    );
+
+    final union = EntityQuery<JoinPost>(session, joinPostMeta)
+        .where(joinPostFields.published.eq(true))
+        .union(
+          posts()
+              .where(joinPostFields.published.eq(false))
+              .project(joinPostFields, (p) => [p.id.named('id')]),
+        )
+        .union(
+          posts().project(joinPostFields, (p) => [p.id.named('id')]),
+          operator: SetOperator.except,
+        );
+
+    expect(plan.parameters, [true]);
+    expect(postsQuery.toSql(), contains('SELECT "id" AS "id" FROM "posts"'));
+
+    final sql = union.toSql();
+    expect(
+      sql,
+      contains(
+        'SELECT * FROM "posts" WHERE "published" = \$1 '
+        'UNION SELECT "id" AS "id" FROM "posts" WHERE "published" = \$2 '
+        'EXCEPT SELECT "id" AS "id" FROM "posts"',
+      ),
+    );
+  });
+
+  test('unionAll and intersect render their keywords', () {
+    final base = EntityQuery<JoinPost>(session, joinPostMeta);
+    final other = posts().project(joinPostFields, (p) => [p.id.named('id')]);
+
+    expect(
+      base.union(other, operator: SetOperator.unionAll).toSql(),
+      contains('UNION ALL SELECT'),
+    );
+    expect(
+      base.union(other, operator: SetOperator.intersectAll).toSql(),
+      contains('INTERSECT ALL SELECT'),
+    );
+  });
+
+  test('typed projections map rows through RowMapper', () async {
+    session.result = const DbResult(
+      rows: [
+        DbRow({'id': 1, 'email': 'a@example.com'}),
+      ],
+      affectedRows: 1,
+    );
+
+    final rows = await users()
+        .project(
+          joinUserFields,
+          (u) => [u.id.named('id'), u.email.named('email')],
+        )
+        .toTypedList(_EmailRow.mapper);
+
+    expect(rows, hasLength(1));
+    expect(rows.single.id, 1);
+    expect(rows.single.email, 'a@example.com');
+  });
+
+  test('firstTypedOrNull returns null for an empty result', () async {
+    final value = await users()
+        .project(joinUserFields, (u) => [u.id.named('id')])
+        .firstTypedOrNull(_EmailRow.mapper);
+
+    expect(value, isNull);
+  });
+
+  test('CTEs cannot be nested inside a subquery', () async {
+    final cteQuery = posts().withCte(
+      'a',
+      users().project(joinUserFields, (u) => [u.id.named('id')]),
+    );
+
+    expect(
+      () => users().whereExists(cteQuery).toList(),
+      throwsA(isA<UnsupportedError>()),
+    );
+  });
+
   test('subqueries reject FOR UPDATE', () async {
     final locked = posts().forUpdate().project(
       joinPostFields,
@@ -240,4 +375,19 @@ void main() {
       throwsA(isA<UnsupportedError>()),
     );
   });
+}
+
+final class _EmailRow {
+  const _EmailRow(this.id, this.email);
+
+  final int id;
+  final String email;
+
+  static final mapper = _EmailRowMapper();
+}
+
+final class _EmailRowMapper implements RowMapper<_EmailRow> {
+  @override
+  _EmailRow fromRow(DbRow row) =>
+      _EmailRow(row.getInt('id'), row.getString('email'));
 }

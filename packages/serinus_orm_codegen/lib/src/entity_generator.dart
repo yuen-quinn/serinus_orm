@@ -344,7 +344,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln(
       '  ProjectedQuery<$className, $fieldsClass> select(\n'
       '          List<Selection> Function($fieldsClass) selections) =>\n'
-      '      _query.project($fieldsInstance, selections);',
+      '      _query.select<$fieldsClass>(selections);',
     );
     buffer.writeln();
     buffer.writeln(
@@ -387,6 +387,19 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln('  Future<bool> exists() => _query.exists();');
     buffer.writeln();
     buffer.writeln('  Future<int> delete() => _query.delete();');
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName withCte(String name, CteSource subquery) =>\n'
+      '      $queryName(_query.withCte(name, subquery));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName union(\n'
+      '    SubquerySource other, {\n'
+      '    SetOperator operator = SetOperator.union,\n'
+      '  }) =>\n'
+      '      $queryName(_query.union(other, operator: operator));',
+    );
     buffer.writeln();
     buffer.writeln(
       '  Future<int> update(List<Assignment> Function($fieldsClass) assignments) =>\n'
@@ -441,8 +454,15 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       buffer.writeln();
     }
     buffer.writeln(
-      '  static $queryName query() => $queryName('
-      'EntityQuery<$className>(OrmContext.session, $metaName));',
+      '  static $queryName query() => $queryName(_query());',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  static EntityQuery<$className> _query() => EntityQuery<$className>(\n'
+      '    OrmContext.session,\n'
+      '    $metaName,\n'
+      '    fieldsSetter: (fields) => fields($fieldsClass($metaName)),\n'
+      '  );',
     );
     buffer.writeln();
     buffer.writeln(

@@ -211,7 +211,7 @@ final class UserQuery {
 
   ProjectedQuery<User, $UserFields> select(
     List<Selection> Function($UserFields) selections,
-  ) => _query.project($userFields, selections);
+  ) => _query.select<$UserFields>(selections);
 
   UserQuery forUpdate({bool skipLocked = false}) =>
       UserQuery(_query.forUpdate(skipLocked: skipLocked));
@@ -245,6 +245,14 @@ final class UserQuery {
 
   Future<int> delete() => _query.delete();
 
+  UserQuery withCte(String name, CteSource subquery) =>
+      UserQuery(_query.withCte(name, subquery));
+
+  UserQuery union(
+    SubquerySource other, {
+    SetOperator operator = SetOperator.union,
+  }) => UserQuery(_query.union(other, operator: operator));
+
   Future<int> update(List<Assignment> Function($UserFields) assignments) =>
       _query.update(assignments($userFields));
 }
@@ -268,8 +276,13 @@ final class Users {
     targetValue: (entity) => entity.authorId,
   );
 
-  static UserQuery query() =>
-      UserQuery(EntityQuery<User>(OrmContext.session, $UserMeta));
+  static UserQuery query() => UserQuery(_query());
+
+  static EntityQuery<User> _query() => EntityQuery<User>(
+    OrmContext.session,
+    $UserMeta,
+    fieldsSetter: (fields) => fields($UserFields($UserMeta)),
+  );
 
   static UserQuery where(Predicate Function($UserFields) predicate) =>
       query().where(predicate);
@@ -544,7 +557,7 @@ final class PostQuery {
 
   ProjectedQuery<Post, $PostFields> select(
     List<Selection> Function($PostFields) selections,
-  ) => _query.project($postFields, selections);
+  ) => _query.select<$PostFields>(selections);
 
   PostQuery forUpdate({bool skipLocked = false}) =>
       PostQuery(_query.forUpdate(skipLocked: skipLocked));
@@ -578,6 +591,14 @@ final class PostQuery {
 
   Future<int> delete() => _query.delete();
 
+  PostQuery withCte(String name, CteSource subquery) =>
+      PostQuery(_query.withCte(name, subquery));
+
+  PostQuery union(
+    SubquerySource other, {
+    SetOperator operator = SetOperator.union,
+  }) => PostQuery(_query.union(other, operator: operator));
+
   Future<int> update(List<Assignment> Function($PostFields) assignments) =>
       _query.update(assignments($postFields));
 }
@@ -601,8 +622,13 @@ final class Posts {
     targetValue: (entity) => entity.id,
   );
 
-  static PostQuery query() =>
-      PostQuery(EntityQuery<Post>(OrmContext.session, $PostMeta));
+  static PostQuery query() => PostQuery(_query());
+
+  static EntityQuery<Post> _query() => EntityQuery<Post>(
+    OrmContext.session,
+    $PostMeta,
+    fieldsSetter: (fields) => fields($PostFields($PostMeta)),
+  );
 
   static PostQuery where(Predicate Function($PostFields) predicate) =>
       query().where(predicate);

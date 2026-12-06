@@ -2,10 +2,12 @@ import '../dialect/dialect_registry.dart';
 import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 import 'column_ref.dart';
-import 'entity_query.dart' show JoinSpec, JoinType;
+import 'entity_query.dart' show JoinSpec, JoinType, SetOperation;
 import 'field.dart' show OrderBy;
 import 'predicate.dart';
+import 'selection.dart';
 import 'sql_builder.dart';
+import 'typed_query.dart';
 
 /// Immutable query state shared by [EntityQuery] and [ProjectedQuery].
 ///
@@ -26,6 +28,9 @@ final class QuerySpec<T> {
     this.joins = const [],
     this.distinct = false,
     this.distinctOn = const [],
+    this.ctes = const [],
+    this.setOperations = const [],
+    this.output,
   });
 
   final Object session;
@@ -46,6 +51,15 @@ final class QuerySpec<T> {
   /// Columns for PostgreSQL `DISTINCT ON`.
   final List<ColumnRef> distinctOn;
 
+  /// Common table expressions emitted before the query.
+  final List<Cte> ctes;
+
+  /// UNION / INTERSECT / EXCEPT chained after the query.
+  final List<SetOperation> setOperations;
+
+  /// Explicit projection used by [EntityQuery.select] and set operations.
+  final Selection? output;
+
   SqlDialect get dialect => dialectFor((session as dynamic).dialect as String);
 
   bool get hasJoins => joins.isNotEmpty;
@@ -63,11 +77,18 @@ final class QuerySpec<T> {
 
   /// Builds a dialect-aware builder preconfigured for this query.
   ///
-  /// [nestedIn] links a subquery to the outer statement so bound values keep a
-  /// single numbering and land on the outer parameter list.
-  SqlBuilder createBuilder({SqlBuilder? nestedIn}) =>
-      SqlBuilder(dialect: dialect, defaultQualifier: baseFieldQualifier)
-        ..nestedIn = nestedIn;
+  /// [embeddedIn] links a subquery to the outer statement so bound values share
+  /// one numbering and land on the outer parameter list.
+  ///
+  /// When [embeddedIn] is null the builder keeps its own parameter list, which
+  /// the surrounding CTE then copies into the outer statement.
+  SqlBuilder createBuilder({SqlBuilder? embeddedIn}) => embeddedIn == null
+      ? SqlBuilder(dialect: dialect, defaultQualifier: baseFieldQualifier)
+      : SqlBuilder(
+          dialect: dialect,
+          defaultQualifier: baseFieldQualifier,
+          nestedIn: embeddedIn,
+        );
 
   String fromTable([SqlBuilder? builder]) {
     final target = builder?.dialect ?? dialect;
@@ -138,6 +159,9 @@ final class QuerySpec<T> {
     List<JoinSpec>? joins,
     bool? distinct,
     List<ColumnRef>? distinctOn,
+    List<Cte>? ctes,
+    List<SetOperation>? setOperations,
+    Selection? output,
   }) {
     return QuerySpec<T>(
       session: session,
@@ -153,6 +177,9 @@ final class QuerySpec<T> {
       joins: joins ?? this.joins,
       distinct: distinct ?? this.distinct,
       distinctOn: distinctOn ?? this.distinctOn,
+      ctes: ctes ?? this.ctes,
+      setOperations: setOperations ?? this.setOperations,
+      output: output ?? this.output,
     );
   }
 }
