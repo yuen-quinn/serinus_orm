@@ -924,12 +924,17 @@ final class _EntityContext {
           ).stringValue;
         }
       }
+      final columnNames = columnsReader
+          .map((value) => ConstantReader(value).stringValue)
+          .whereType<String>()
+          .toList(growable: false);
       indexes.add(
         _IndexSpec(
-          columns: columnsReader
-              .map((value) => ConstantReader(value).stringValue)
-              .whereType<String>()
-              .toList(growable: false),
+          // `@Index` accepts entity properties; the DDL needs column names.
+          columns: [
+            for (final name in columnNames)
+              _resolveIndexColumn(columns, name),
+          ],
           name: reader.peek('name')?.stringValue,
           unique: reader.peek('unique')?.boolValue ?? false,
           method: _enumName(reader.peek('method'), 'btree'),
@@ -1385,6 +1390,18 @@ String _columnProperty(ClassElement clazz, String columnName) {
     if (name == columnName) return field.displayName;
   }
   return _camel(columnName);
+}
+
+/// Maps an `@Index` entry to a column name.
+///
+/// Entries may be either the column name or the Dart property; property names
+/// are translated so generated DDL never quotes a property as a column.
+String _resolveIndexColumn(List<_ColumnSpec> columns, String name) {
+  for (final column in columns) {
+    if (column.name == name) return name;
+    if (column.property == name) return column.name;
+  }
+  return name;
 }
 
 /// Column names of every `@Id` field, in declaration order.

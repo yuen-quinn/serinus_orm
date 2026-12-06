@@ -6,6 +6,7 @@ enum Role { admin, user }
 
 @Table('users')
 @Index(['email'], unique: true)
+@Index(['displayName'], name: 'users_display_name')
 class User {
   @SnowflakeId()
   final int id;

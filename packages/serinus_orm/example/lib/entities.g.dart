@@ -69,6 +69,11 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
   ],
   indexes: const [
     IndexMeta(columns: ['email'], unique: true, method: IndexMethod.btree),
+    IndexMeta(
+      columns: ['display_name'],
+      name: 'users_display_name',
+      method: IndexMethod.btree,
+    ),
   ],
   fromRow: (row) => User(
     id: row.getInt('id'),

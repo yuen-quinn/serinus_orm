@@ -63,13 +63,28 @@ void main() {
     final statements = SchemaSync.createStatements($UserMeta);
     expect(statements.first, startsWith('CREATE TABLE IF NOT EXISTS "users"'));
     expect(statements.first, contains('"id" bigint NOT NULL PRIMARY KEY'));
-    expect(statements.last, contains('CREATE UNIQUE INDEX'));
+    expect(
+      statements,
+      contains(
+        'CREATE UNIQUE INDEX IF NOT EXISTS "idx_users_email" '
+        'ON "users" USING btree ("email")',
+      ),
+    );
   });
 
   test('generated table and index metadata', () {
     expect($UserMeta.table, 'users');
-    expect($UserMeta.indexes.single.columns, ['email']);
-    expect($UserMeta.indexes.single.unique, isTrue);
+    final emailIndex = $UserMeta.indexes.firstWhere(
+      (index) => index.name == null || index.name == 'idx_users_email',
+    );
+    expect(emailIndex.columns, ['email']);
+    expect(emailIndex.unique, isTrue);
+
+    // Property names in `@Index` are resolved to column names.
+    final displayNameIndex = $UserMeta.indexes.firstWhere(
+      (index) => index.name == 'users_display_name',
+    );
+    expect(displayNameIndex.columns, ['display_name']);
     expect($PostMeta.table, 'posts');
     expect($PostMeta.relations.single.kind, RelationKind.belongsTo);
     expect($PostMeta.relations.single.foreignKey, 'author_id');
