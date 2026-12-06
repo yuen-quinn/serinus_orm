@@ -5,6 +5,9 @@ import 'field.dart';
 import 'predicate.dart';
 
 /// A typed relation that can be loaded with [EntityQuery.include].
+///
+/// [include] nests relations: `Users.posts.include(Posts.author)` loads each
+/// post's author in one extra batched query.
 final class RelationRef<T, R, F> {
   const RelationRef({
     required this.parent,
@@ -20,10 +23,12 @@ final class RelationRef<T, R, F> {
     List<OrderBy> orderBy = const [],
     int? limit,
     int? offset,
+    List<RelationRef<R, dynamic, dynamic>> includes = const [],
   }) : _where = where,
        _orderBy = orderBy,
        _limit = limit,
-       _offset = offset;
+       _offset = offset,
+       _includes = includes;
 
   final EntityMeta<T> parent;
   final EntityMeta<R> target;
@@ -39,6 +44,7 @@ final class RelationRef<T, R, F> {
   final List<OrderBy> _orderBy;
   final int? _limit;
   final int? _offset;
+  final List<RelationRef<R, dynamic, dynamic>> _includes;
 
   /// Returns [fields] qualified with [qualifier] when the generated field set
   /// supports it.
@@ -63,11 +69,16 @@ final class RelationRef<T, R, F> {
 
   RelationRef<T, R, F> offset(int count) => _copyWith(offset: count);
 
+  /// Loads [relation] for every row of this relation in one batched query.
+  RelationRef<T, R, F> include<N, NF>(RelationRef<R, N, NF> relation) =>
+      _copyWith(includes: [..._includes, relation]);
+
   RelationRef<T, R, F> _copyWith({
     List<Predicate>? where,
     List<OrderBy>? orderBy,
     int? limit,
     int? offset,
+    List<RelationRef<R, dynamic, dynamic>>? includes,
   }) {
     return RelationRef<T, R, F>(
       parent: parent,
@@ -83,6 +94,7 @@ final class RelationRef<T, R, F> {
       orderBy: orderBy ?? _orderBy,
       limit: limit ?? _limit,
       offset: offset ?? _offset,
+      includes: includes ?? _includes,
     );
   }
 
@@ -108,7 +120,11 @@ final class RelationRef<T, R, F> {
       query = query.orderBy(order);
     }
 
-    final rows = await query.toList();
+    var rows = await query.toList();
+    for (final nested in _includes) {
+      rows = await nested.load(session, rows);
+    }
+
     final grouped = <Object?, List<R>>{};
     for (final row in rows) {
       grouped.putIfAbsent(targetValue(row), () => <R>[]).add(row);

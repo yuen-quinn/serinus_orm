@@ -29,7 +29,7 @@ Implemented:
 - typed migrations: create/drop table, add/drop/rename column, create/drop index
 - migration runner with history table
 - automatic schema diff and Dart migration generation
-- relation loading with `include` (hasMany / hasOne / belongsTo)
+- relation loading with `include` (hasMany / hasOne / belongsTo), nested includes
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -111,6 +111,13 @@ final post = await Posts
 ```
 
 An include adds one batch query per relation, not one query per parent row.
+Relations can be nested; each level is still one batch:
+
+```dart
+final feed = await Users
+    .include(Users.posts.include(Posts.author))
+    .toList();
+```
 
 ## Joins
 

@@ -41,23 +41,23 @@ final class _QueueSession implements OrmSession {
 }
 
 DbRow _userRow(int id) => DbRow({
-      'id': id,
-      'email': 'u$id@example.com',
-      'display_name': 'User $id',
-      'role': 'user',
-      'created_at': DateTime.utc(2026),
-      'updated_at': DateTime.utc(2026),
-      'version': 1,
-    });
+  'id': id,
+  'email': 'u$id@example.com',
+  'display_name': 'User $id',
+  'role': 'user',
+  'created_at': DateTime.utc(2026),
+  'updated_at': DateTime.utc(2026),
+  'version': 1,
+});
 
 DbRow _postRow(int id, int authorId, {bool published = true}) => DbRow({
-      'id': id,
-      'author_id': authorId,
-      'title': 'Post $id',
-      'body': null,
-      'published': published,
-      'created_at': DateTime.utc(2026, 1, id),
-    });
+  'id': id,
+  'author_id': authorId,
+  'title': 'Post $id',
+  'body': null,
+  'published': published,
+  'created_at': DateTime.utc(2026, 1, id),
+});
 
 void main() {
   tearDown(OrmContext.clearDefault);
@@ -66,19 +66,15 @@ void main() {
     final session = _QueueSession([
       DbResult(rows: [_userRow(1), _userRow(2)], affectedRows: 2),
       DbResult(
-        rows: [
-          _postRow(11, 1),
-          _postRow(12, 1),
-          _postRow(21, 2),
-        ],
+        rows: [_postRow(11, 1), _postRow(12, 1), _postRow(21, 2)],
         affectedRows: 3,
       ),
     ]);
     OrmContext.setDefault(session);
 
-    final users = await Users.where((u) => u.role.eq(Role.user))
-        .include(Users.posts.orderBy((p) => p.createdAt.desc()))
-        .toList();
+    final users = await Users.where(
+      (u) => u.role.eq(Role.user),
+    ).include(Users.posts.orderBy((p) => p.createdAt.desc())).toList();
 
     expect(session.statements, hasLength(2));
     expect(session.statements.last, contains('"author_id" IN (\$1, \$2)'));
@@ -89,17 +85,14 @@ void main() {
 
   test('include belongsTo loads the parent in one extra query', () async {
     final session = _QueueSession([
-      DbResult(
-        rows: [_postRow(11, 1), _postRow(21, 2)],
-        affectedRows: 2,
-      ),
+      DbResult(rows: [_postRow(11, 1), _postRow(21, 2)], affectedRows: 2),
       DbResult(rows: [_userRow(1), _userRow(2)], affectedRows: 2),
     ]);
     OrmContext.setDefault(session);
 
-    final posts = await Posts.where((p) => p.published.eq(true))
-        .include(Posts.author)
-        .toList();
+    final posts = await Posts.where(
+      (p) => p.published.eq(true),
+    ).include(Posts.author).toList();
 
     expect(session.statements, hasLength(2));
     expect(session.statements.last, contains('"id" IN (\$1, \$2)'));
@@ -134,6 +127,40 @@ void main() {
     expect(session.statements.last, contains('"published" = \$2'));
   });
 
+  test('nested include loads grandchildren in batched queries', () async {
+    final session = _QueueSession([
+      DbResult(rows: [_userRow(1), _userRow(2)], affectedRows: 2),
+      DbResult(rows: [_postRow(11, 1), _postRow(21, 2)], affectedRows: 2),
+      DbResult(rows: [_userRow(1), _userRow(2)], affectedRows: 2),
+    ]);
+    OrmContext.setDefault(session);
+
+    final users = await Users.where(
+      (u) => u.role.eq(Role.user),
+    ).include(Users.posts.include(Posts.author)).toList();
+
+    expect(session.statements, hasLength(3));
+    expect(session.statements[1], contains('"author_id" IN (\$1, \$2)'));
+    expect(session.statements[2], contains('"id" IN (\$1, \$2)'));
+    expect(users[0].posts.single.author?.id, 1);
+    expect(users[1].posts.single.author?.id, 2);
+  });
+
+  test('nested include on an empty relation skips the extra query', () async {
+    final session = _QueueSession([
+      DbResult(rows: [_userRow(1)], affectedRows: 1),
+      DbResult(rows: [], affectedRows: 0),
+    ]);
+    OrmContext.setDefault(session);
+
+    final users = await Users.where(
+      (u) => u.id.eq(1),
+    ).include(Users.posts.include(Posts.author)).toList();
+
+    expect(users.single.posts, isEmpty);
+    expect(session.statements, hasLength(2));
+  });
+
   test('two parents still use one child query', () async {
     final session = _QueueSession([
       DbResult(rows: [_userRow(1), _userRow(2), _userRow(3)], affectedRows: 3),
@@ -141,9 +168,9 @@ void main() {
     ]);
     OrmContext.setDefault(session);
 
-    final users = await Users.where((u) => u.role.eq(Role.user))
-        .include(Users.posts)
-        .toList();
+    final users = await Users.where(
+      (u) => u.role.eq(Role.user),
+    ).include(Users.posts).toList();
 
     expect(users, hasLength(3));
     expect(users.every((user) => user.posts.isEmpty), isTrue);

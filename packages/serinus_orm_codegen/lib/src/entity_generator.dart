@@ -435,7 +435,9 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     for (final relation in context.relations) {
       buffer.writeln(
         '  static final RelationRef<$className, ${relation.target}, '
-        '${relation.targetFieldsClass}> ${relation.property} = RelationRef(',
+        '${relation.targetFieldsClass}> ${relation.property} = '
+        'RelationRef<$className, ${relation.target}, '
+        '${relation.targetFieldsClass}>(',
       );
       buffer.writeln('    parent: $metaName,');
       buffer.writeln('    target: ${relation.targetMeta},');

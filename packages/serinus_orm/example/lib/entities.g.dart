@@ -264,17 +264,18 @@ final class Users {
 
   static String toSql(Predicate Function($UserFields) predicate) =>
       where(predicate).toSql();
-  static final RelationRef<User, Post, $PostFields> posts = RelationRef(
-    parent: $UserMeta,
-    target: $PostMeta,
-    fields: $postFields,
-    kind: RelationKind.hasMany,
-    property: 'posts',
-    localKey: 'id',
-    foreignKey: 'author_id',
-    localValue: (entity) => entity.id,
-    targetValue: (entity) => entity.authorId,
-  );
+  static final RelationRef<User, Post, $PostFields> posts =
+      RelationRef<User, Post, $PostFields>(
+        parent: $UserMeta,
+        target: $PostMeta,
+        fields: $postFields,
+        kind: RelationKind.hasMany,
+        property: 'posts',
+        localKey: 'id',
+        foreignKey: 'author_id',
+        localValue: (entity) => entity.id,
+        targetValue: (entity) => entity.authorId,
+      );
 
   static UserQuery query() => UserQuery(_query());
 
@@ -610,17 +611,18 @@ final class Posts {
 
   static String toSql(Predicate Function($PostFields) predicate) =>
       where(predicate).toSql();
-  static final RelationRef<Post, User, $UserFields> author = RelationRef(
-    parent: $PostMeta,
-    target: $UserMeta,
-    fields: $userFields,
-    kind: RelationKind.belongsTo,
-    property: 'author',
-    localKey: 'id',
-    foreignKey: 'author_id',
-    localValue: (entity) => entity.authorId,
-    targetValue: (entity) => entity.id,
-  );
+  static final RelationRef<Post, User, $UserFields> author =
+      RelationRef<Post, User, $UserFields>(
+        parent: $PostMeta,
+        target: $UserMeta,
+        fields: $userFields,
+        kind: RelationKind.belongsTo,
+        property: 'author',
+        localKey: 'id',
+        foreignKey: 'author_id',
+        localValue: (entity) => entity.authorId,
+        targetValue: (entity) => entity.id,
+      );
 
   static PostQuery query() => PostQuery(_query());
 
