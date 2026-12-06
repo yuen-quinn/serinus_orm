@@ -496,7 +496,9 @@ final class EntityQuery<T> {
         );
         continue;
       }
-      final value = encodeColumnValue(meta.column(name), assignment.value);
+      final value = ValueCodecs.forDialect(
+        session.dialect,
+      ).encode(meta.column(name), assignment.value);
       sets.add('${dialect.quoteColumn(name)} = ${builder.bind(value)}');
     }
 

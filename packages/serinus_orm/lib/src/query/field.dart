@@ -28,7 +28,8 @@ final class Field<T> {
   final String? qualifier;
 
   /// Column reference used by predicates, expressions and selections.
-  ColumnRef get ref => QualifiedColumn(column.name, qualifier: qualifier);
+  ColumnRef get ref =>
+      QualifiedColumn(column.name, qualifier: qualifier, meta: column);
 
   /// Returns a copy of this field with [qualifier] applied.
   Field<T> withQualifier(String? qualifier) =>

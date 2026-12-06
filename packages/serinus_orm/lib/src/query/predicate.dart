@@ -40,7 +40,7 @@ final class _ComparePredicate extends Predicate {
 
   @override
   String compile(SqlBuilder builder) {
-    final placeholder = builder.bind(value);
+    final placeholder = builder.bindColumn(value, column: column);
     return '${column.sql(builder)} ${operator.sql} $placeholder';
   }
 }
@@ -54,7 +54,9 @@ final class _InPredicate extends Predicate {
   @override
   String compile(SqlBuilder builder) {
     if (values.isEmpty) return 'FALSE';
-    final placeholders = values.map(builder.bind).join(', ');
+    final placeholders = values
+        .map((value) => builder.bindColumn(value, column: column))
+        .join(', ');
     return '${column.sql(builder)} IN ($placeholders)';
   }
 }
@@ -68,8 +70,8 @@ final class _BetweenPredicate extends Predicate {
 
   @override
   String compile(SqlBuilder builder) {
-    final lowerPlaceholder = builder.bind(lower);
-    final upperPlaceholder = builder.bind(upper);
+    final lowerPlaceholder = builder.bindColumn(lower, column: column);
+    final upperPlaceholder = builder.bindColumn(upper, column: column);
     return '${column.sql(builder)} '
         'BETWEEN $lowerPlaceholder AND $upperPlaceholder';
   }

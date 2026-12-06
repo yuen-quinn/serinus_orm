@@ -4,6 +4,7 @@ library;
 import '../dialect/postgres_dialect.dart';
 import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
+import 'column_ref.dart';
 
 final class SqlBuilder {
   SqlBuilder({
@@ -33,6 +34,19 @@ final class SqlBuilder {
   String column(ColumnMeta column, {String? qualifier}) {
     final resolved = qualifier ?? defaultQualifier;
     return dialect.quoteColumn(column.name, qualifier: resolved);
+  }
+
+  /// Binds a value compared against [column].
+  ///
+  /// Values are encoded through the dialect codec when they came from a raw
+  /// [ColumnMeta]. Typed [Field] values are already encoded by `Field._encode`,
+  /// so an identical value is passed through untouched. Accepting an already
+  /// encoded value keeps `Field.eq` from being encoded twice.
+  String bindColumn(Object? value, {required ColumnRef column}) {
+    final meta = column.meta;
+    if (meta == null || value == null) return bind(value);
+    final encoded = ValueCodecs.forDialect(dialect.name).encode(meta, value);
+    return bind(encoded);
   }
 
   String bind(Object? value) {

@@ -1,3 +1,4 @@
+import '../metadata/metadata.dart';
 import 'sql_builder.dart';
 
 /// A reference to one column, optionally qualified with a table name or alias.
@@ -6,17 +7,22 @@ import 'sql_builder.dart';
 /// instead of a `(column, qualifier)` pair so a column can be rendered the same
 /// way everywhere.
 base class ColumnRef {
-  const ColumnRef(this.column, {this.qualifier});
+  const ColumnRef(this.column, {this.qualifier, this.meta});
 
-  /// Creates a reference from a bare column name, used by migrations and
-  /// schema operations that work without entity metadata.
-  const ColumnRef.named(this.column, {this.qualifier});
+  /// Creates a reference from a bare column name.
+  const ColumnRef.named(this.column, {this.qualifier}) : meta = null;
 
-  /// Column name. Taken from [ColumnMeta] when available.
+  /// Column name.
   final String column;
 
   /// Optional table alias or name used to qualify [column].
   final String? qualifier;
+
+  /// Column metadata, when the reference came from an entity field.
+  ///
+  /// Typed references are already encoded by `Field`, so binding them does not
+  /// run the codec again.
+  final ColumnMeta? meta;
 
   /// Returns a copy of this reference with [qualifier] applied.
   ///
@@ -51,7 +57,11 @@ base class ColumnRef {
 /// joined statement can qualify base columns without changing the field. Keys
 /// created during eager builds keep [ColumnRef.withQualifier] semantics.
 final class QualifiedColumn extends ColumnRef {
-  const QualifiedColumn(super.column, {super.qualifier});
+  const QualifiedColumn(
+    super.column, {
+    super.qualifier,
+    super.meta,
+  });
 
   @override
   String sql(SqlBuilder builder) {

@@ -1,14 +1,11 @@
 /// Runtime metadata emitted by the code generator.
 library;
 
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:postgres/postgres.dart' show UndecodedBytes;
-
 import '../annotations/annotations.dart';
 import '../id/id_generator.dart';
 import '../runtime/orm_session.dart' show DbRow;
+
+export 'codec.dart';
 
 /// Global table naming configuration.
 ///
@@ -290,82 +287,6 @@ final class EntityMeta<T> {
 /// Implemented by generated insert DTOs.
 abstract interface class InsertValues {
   Map<String, Object?> toColumnValues();
-}
-
-/// Encodes a Dart value for its PostgreSQL column.
-///
-/// The `postgres` driver infers `List` as an array, so JSONB arrays and maps
-/// must be sent as JSON text and let PostgreSQL cast them to `jsonb`.
-/// Vectors are sent as pgvector's text form and bound with an explicit
-/// `::vector` cast by [SqlBuilder].
-Object? encodeColumnValue(ColumnMeta column, Object? value) {
-  if (column.type == ColumnType.jsonb && (value is List || value is Map)) {
-    return jsonEncode(value);
-  }
-  if (column.type == ColumnType.vector) {
-    if (value == null) return null;
-    if (value is! List) {
-      throw ArgumentError.value(
-        value,
-        column.property,
-        'Vector columns require List<double>',
-      );
-    }
-    final vector = [
-      for (final item in value)
-        if (item is num)
-          item.toDouble()
-        else
-          throw ArgumentError.value(
-            item,
-            column.property,
-            'Vector elements must be numeric',
-          ),
-    ];
-    final dimensions = column.vectorDimensions;
-    if (dimensions != null && vector.length != dimensions) {
-      throw ArgumentError.value(
-        vector.length,
-        column.property,
-        'Expected $dimensions dimensions',
-      );
-    }
-    return VectorParameter(vector);
-  }
-  return value;
-}
-
-/// A vector value ready to be bound as `$n::vector`.
-final class VectorParameter {
-  const VectorParameter(this.values);
-
-  final List<double> values;
-
-  String get text => '[${values.join(',')}]';
-}
-
-/// Parses a pgvector text value such as `[0.1,0.2]`.
-List<double>? parseVector(Object? value) {
-  if (value == null) return null;
-  if (value is UndecodedBytes) {
-    if (!value.isBinary) return parseVector(value.asString);
-    final data = ByteData.sublistView(value.bytes);
-    final dimensions = data.getUint16(0);
-    return [for (var i = 0; i < dimensions; i++) data.getFloat32(4 + i * 4)];
-  }
-  if (value is List) {
-    return [
-      for (final item in value)
-        if (item is num) item.toDouble() else double.parse(item.toString()),
-    ];
-  }
-  final text = value.toString().trim();
-  if (text.isEmpty) return null;
-  final body = text.startsWith('[') && text.endsWith(']')
-      ? text.substring(1, text.length - 1)
-      : text;
-  if (body.trim().isEmpty) return const [];
-  return [for (final part in body.split(',')) double.parse(part.trim())];
 }
 
 /// pgvector distance operators.

@@ -113,8 +113,9 @@ final class EntityRepository<T> {
   }
 
   void _encodeRow(Map<String, Object?> row) {
+    final codecs = ValueCodecs.forDialect(OrmContext.session.dialect);
     for (final entry in row.entries.toList(growable: false)) {
-      row[entry.key] = encodeColumnValue(meta.column(entry.key), entry.value);
+      row[entry.key] = codecs.encode(meta.column(entry.key), entry.value);
     }
   }
 
