@@ -51,7 +51,7 @@ void main() {
       'SELECT DISTINCT ON ("role") * FROM "users" WHERE EXISTS ('
       'SELECT "id" AS "id" FROM "posts" WHERE "published" = \$1) '
       'AND ("email" ILIKE \$2 OR "display_name" IS NULL) '
-      'AND "role" = \$3',
+      'AND "role" = \$3 AND "deleted_at" IS NULL',
     );
   });
 
@@ -75,7 +75,7 @@ void main() {
       plan.sql,
       contains(
         'WITH "admins" AS (SELECT "id" AS "id" FROM "users" '
-        'WHERE "role" = \$2)',
+        'WHERE "role" = \$2 AND "deleted_at" IS NULL)',
       ),
     );
   });

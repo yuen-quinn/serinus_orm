@@ -142,9 +142,12 @@ final class QuerySpec<T> {
   }
 
   /// Compiles the WHERE clause, including the implicit soft-delete filter.
-  String? compileWhere(SqlBuilder builder) {
+  ///
+  /// [includeDeleted] ignores both the query's `withDeleted()` flag and the
+  /// implicit soft-delete filter, which `restore` and `forceDelete` need.
+  String? compileWhere(SqlBuilder builder, {bool includeDeleted = false}) {
     final predicates = <Predicate>[...where];
-    if (!withDeleted) {
+    if (!includeDeleted && !withDeleted) {
       final softDelete = meta.softDeleteColumn;
       if (softDelete != null) {
         predicates.add(nullPredicate(softDelete, isNull: true));

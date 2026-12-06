@@ -59,7 +59,8 @@ void main() {
     expect(rows.single.getString('email'), 'a@example.com');
     expect(
       session.statements.single,
-      'SELECT "id" AS "id", "email" AS "email" FROM "users"',
+      'SELECT "id" AS "id", "email" AS "email" FROM "users" '
+      'WHERE "deleted_at" IS NULL',
     );
   });
 
@@ -75,11 +76,13 @@ void main() {
     OrmContext.setDefault(session);
 
     final rows = await Users.where((u) => u.role.eq(Role.admin))
-        .select((u) => [
-              u.role.named('role'),
-              u.id.count(name: 'total'),
-              u.createdAt.max(name: 'latest'),
-            ])
+        .select(
+          (u) => [
+            u.role.named('role'),
+            u.id.count(name: 'total'),
+            u.createdAt.max(name: 'latest'),
+          ],
+        )
         .groupBy((u) => [u.role])
         .having((u) => u.id.count().gt(1))
         .orderBy((u) => u.id.count(name: 'total').desc())
@@ -87,7 +90,10 @@ void main() {
 
     expect(rows.single.getInt('total'), 2);
     expect(session.statements.single, contains('COUNT("id") AS "total"'));
-    expect(session.statements.single, contains('MAX("created_at") AS "latest"'));
+    expect(
+      session.statements.single,
+      contains('MAX("created_at") AS "latest"'),
+    );
     expect(session.statements.single, contains('GROUP BY "role"'));
     expect(session.statements.single, contains('HAVING COUNT("id") > \$2'));
     expect(session.statements.single, contains('ORDER BY "total" DESC'));
@@ -98,13 +104,15 @@ void main() {
     final session = _Session(DbResult.empty);
     OrmContext.setDefault(session);
 
-    await Users.select((u) => [
-          u.version.sum(name: 'sum'),
-          u.version.avg(name: 'avg'),
-          u.version.min(name: 'min'),
-          u.version.max(name: 'max'),
-          u.email.countDistinct(name: 'distinct'),
-        ]).toList();
+    await Users.select(
+      (u) => [
+        u.version.sum(name: 'sum'),
+        u.version.avg(name: 'avg'),
+        u.version.min(name: 'min'),
+        u.version.max(name: 'max'),
+        u.email.countDistinct(name: 'distinct'),
+      ],
+    ).toList();
 
     final sql = session.statements.single;
     expect(sql, contains('SUM("version") AS "sum"'));
@@ -118,15 +126,14 @@ void main() {
     final session = _Session(DbResult.empty);
     OrmContext.setDefault(session);
 
-    await Users.select((u) => [
-          u.id.named('id'),
-          rowNumber()
-              .over(
-                partitionBy: [u.role],
-                orderBy: [u.createdAt.desc()],
-              )
-              .named('rn'),
-        ]).toList();
+    await Users.select(
+      (u) => [
+        u.id.named('id'),
+        rowNumber()
+            .over(partitionBy: [u.role], orderBy: [u.createdAt.desc()])
+            .named('rn'),
+      ],
+    ).toList();
 
     expect(
       session.statements.single,
@@ -142,10 +149,9 @@ void main() {
     OrmContext.setDefault(session);
 
     expect(
-      Users.where((u) => u.id.eq(1))
-          .forUpdate()
-          .select((u) => [u.id.count()])
-          .toList,
+      Users.where(
+        (u) => u.id.eq(1),
+      ).forUpdate().select((u) => [u.id.count()]).toList,
       throwsA(isA<UnsupportedError>()),
     );
   });

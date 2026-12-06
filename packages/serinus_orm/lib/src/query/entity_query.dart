@@ -661,10 +661,6 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
 
   /// Applies the assignments and returns the number of affected rows.
   ///
-  /// `updated_at` is refreshed automatically and `version` is incremented for
-  /// entities that declare those columns.
-  /// Applies the assignments and returns the number of affected rows.
-  ///
   /// When [expectedVersion] is set the update is an optimistic-lock write: the
   /// version column is filtered with `WHERE version = expectedVersion` and
   /// refreshed only when the row still holds that version. A mismatch throws
@@ -684,6 +680,55 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     }
 
     final builder = _spec.createBuilder();
+    final versionColumn = meta.versionColumn;
+    final lockVersion = expectedVersion != null;
+    if (lockVersion) {
+      if (versionColumn == null) {
+        throw StateError(
+          'expectedVersion requires a @Version column on ${meta.type}',
+        );
+      }
+      if (assignments.any((a) => a.column.name == versionColumn.name)) {
+        throw ArgumentError.value(
+          assignments,
+          'assignments',
+          'Do not assign ${versionColumn.property} together with '
+          'expectedVersion',
+        );
+      }
+    }
+
+    final sets = _updateAssignments(
+      builder,
+      assignments,
+      versionOverride: lockVersion ? expectedVersion : null,
+    );
+
+    var where = _spec.compileWhere(builder);
+    if (lockVersion) {
+      final quoted = builder.column(versionColumn!);
+      where = '($where) AND $quoted = ${builder.bind(expectedVersion)}';
+    }
+    final sql = 'UPDATE ${_spec.table()} SET $sets WHERE $where';
+    final result = await session.execute(sql, parameters: builder.parameters);
+    if (lockVersion && result.affectedRows == 0) {
+      throw OrmConflictError(
+        '${meta.type} row version $expectedVersion is stale or missing',
+      );
+    }
+    return result.affectedRows;
+  }
+
+  /// Renders `col = $n, col = $n, ...` with the automatic timestamp and
+  /// version handling applied.
+  ///
+  /// [versionOverride] turns the version bump into
+  /// `version = override + 1`, used by optimistic-lock updates.
+  String _updateAssignments(
+    SqlBuilder builder,
+    List<Assignment> assignments, {
+    Object? versionOverride,
+  }) {
     final sets = <String>[];
     final assigned = <String>{};
 
@@ -714,46 +759,15 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     }
 
     final versionColumn = meta.versionColumn;
-    final lockVersion = expectedVersion != null;
-    if (lockVersion) {
-      if (versionColumn == null) {
-        throw StateError(
-          'expectedVersion requires a @Version column on ${meta.type}',
-        );
-      }
-      if (assigned.contains(versionColumn.name)) {
-        throw ArgumentError.value(
-          assignments,
-          'assignments',
-          'Do not assign ${versionColumn.property} together with '
-          'expectedVersion',
-        );
-      }
-    }
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
       final quoted = builder.column(versionColumn);
       sets.add(
-        lockVersion
-            ? '$quoted = ${builder.bind(expectedVersion)}::int + 1'
-            : '$quoted = $quoted + 1',
+        versionOverride == null
+            ? '$quoted = $quoted + 1'
+            : '$quoted = ${builder.bind(versionOverride)}::int + 1',
       );
     }
-
-    // Mutations reject aliases above, so the base table is never aliased.
-    var where = _spec.compileWhere(builder);
-    if (lockVersion) {
-      final quoted = builder.column(versionColumn!);
-      where = '($where) AND $quoted = ${builder.bind(expectedVersion)}';
-    }
-    final sql =
-        'UPDATE ${_spec.table()} SET ${sets.join(', ')} WHERE $where';
-    final result = await session.execute(sql, parameters: builder.parameters);
-    if (lockVersion && result.affectedRows == 0) {
-      throw OrmConflictError(
-        '$meta.type row version $expectedVersion is stale or missing',
-      );
-    }
-    return result.affectedRows;
+    return sets.join(', ');
   }
 
   /// Deletes matching rows and returns the number of affected rows.
@@ -768,6 +782,80 @@ final class EntityQuery<T> implements SubquerySource, CteSource {
     final builder = _spec.createBuilder();
     final sql =
         'DELETE FROM ${_spec.table()} WHERE ${_spec.compileWhere(builder)}';
+    final result = await session.execute(sql, parameters: builder.parameters);
+    return result.affectedRows;
+  }
+
+  /// Marks matching rows as soft-deleted and returns the number of rows.
+  ///
+  /// Requires a `@SoftDelete` column. The timestamp is set in the same
+  /// statement, and every query hides those rows unless `withDeleted()` is
+  /// used.
+  Future<int> softDelete() async {
+    _rejectMutationsWithJoins('softDelete');
+    final column = meta.softDeleteColumn;
+    if (column == null) {
+      throw StateError('${meta.type} has no @SoftDelete column');
+    }
+    if (_spec.where.isEmpty) {
+      throw OrmUnsafeMutationError(
+        'Refusing to soft-delete every ${meta.type} row. Add a where(...) '
+        'clause.',
+      );
+    }
+
+    final builder = _spec.createBuilder();
+    final assignments = <Assignment>[
+      Assignment(column, DateTime.now().toUtc()),
+    ];
+    final sql =
+        'UPDATE ${_spec.table()} '
+        'SET ${_updateAssignments(builder, assignments)} '
+        'WHERE ${_spec.compileWhere(builder)}';
+    final result = await session.execute(sql, parameters: builder.parameters);
+    return result.affectedRows;
+  }
+
+  /// Clears the soft-delete timestamp of matching rows.
+  ///
+  /// The query runs with soft-deleted rows included, so a normal `where` can
+  /// select a row that was hidden by [softDelete].
+  Future<int> restore() async {
+    _rejectMutationsWithJoins('restore');
+    final column = meta.softDeleteColumn;
+    if (column == null) {
+      throw StateError('${meta.type} has no @SoftDelete column');
+    }
+    if (_spec.where.isEmpty) {
+      throw OrmUnsafeMutationError(
+        'Refusing to restore every ${meta.type} row. Add a where(...) clause.',
+      );
+    }
+
+    final builder = _spec.createBuilder();
+    final sets = _updateAssignments(builder, [
+      Assignment(column, null),
+    ]);
+    final sql =
+        'UPDATE ${_spec.table()} SET $sets '
+        'WHERE ${_spec.compileWhere(builder, includeDeleted: true)}';
+    final result = await session.execute(sql, parameters: builder.parameters);
+    return result.affectedRows;
+  }
+
+  /// Permanently deletes matching rows, including soft-deleted ones.
+  Future<int> forceDelete() async {
+    _rejectMutationsWithJoins('forceDelete');
+    if (_spec.where.isEmpty) {
+      throw OrmUnsafeMutationError(
+        'Refusing to delete every ${meta.type} row. Add a where(...) clause.',
+      );
+    }
+
+    final builder = _spec.createBuilder();
+    final sql =
+        'DELETE FROM ${_spec.table()} '
+        'WHERE ${_spec.compileWhere(builder, includeDeleted: true)}';
     final result = await session.execute(sql, parameters: builder.parameters);
     return result.affectedRows;
   }

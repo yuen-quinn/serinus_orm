@@ -84,6 +84,65 @@ void main() {
     });
   });
 
+  group('soft delete lifecycle', () {
+    test('softDelete sets the timestamp', () async {
+      await testUsers.query().where(userFields.id.eq(3)).softDelete();
+
+      final sql = session.lastSql;
+      expect(sql, contains('UPDATE "users" SET "deleted_at" = \$1'));
+      expect(sql, contains('"version" = "version" + 1'));
+      expect(session.lastParameters.first, isA<DateTime>());
+    });
+
+    test('restore clears the timestamp and includes deleted rows', () async {
+      await testUsers.query().where(userFields.id.eq(3)).restore();
+
+      final sql = session.lastSql;
+      expect(sql, contains('UPDATE "users" SET "deleted_at" = \$1'));
+      expect(sql, isNot(contains('"deleted_at" IS NULL')));
+      expect(session.lastParameters.first, isNull);
+    });
+
+    test('forceDelete ignores the soft-delete filter', () async {
+      await testUsers.query().where(userFields.id.eq(3)).forceDelete();
+
+      expect(session.lastSql, 'DELETE FROM "users" WHERE "id" = \$1');
+      expect(session.lastParameters, [3]);
+    });
+
+    test('soft-delete helpers need a @SoftDelete column', () {
+      final meta = EntityMeta<TestUser>(
+        type: TestUser,
+        table: 'plain',
+        columns: const [
+          ColumnMeta(
+            name: 'id',
+            property: 'id',
+            type: ColumnType.bigint,
+            primaryKey: true,
+          ),
+        ],
+        fromRow: testUserMeta.fromRow,
+      );
+      final query = EntityRepository<TestUser>(meta).query();
+
+      expect(query.softDelete, throwsA(isA<StateError>()));
+      expect(query.restore, throwsA(isA<StateError>()));
+    });
+
+    test('soft-delete helpers require a predicate', () {
+      expect(
+        testUsers.query().softDelete,
+        throwsA(isA<OrmUnsafeMutationError>()),
+      );
+      expect(testUsers.query().restore, throwsA(isA<OrmUnsafeMutationError>()));
+      expect(
+        testUsers.query().forceDelete,
+        throwsA(isA<OrmUnsafeMutationError>()),
+      );
+    });
+  });
+
   group('batch writes', () {
     test('insertMany sends one multi-row insert', () async {
       session.enqueue(const DbResult(rows: [], affectedRows: 2));

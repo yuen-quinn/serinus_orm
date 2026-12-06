@@ -50,6 +50,13 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
       type: ColumnType.integer,
       version: true,
     ),
+    ColumnMeta(
+      name: 'deleted_at',
+      property: 'deletedAt',
+      type: ColumnType.timestamptz,
+      nullable: true,
+      softDelete: true,
+    ),
   ],
   relations: const [
     RelationMeta(
@@ -71,6 +78,7 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
     createdAt: row.getDateTime('created_at'),
     updatedAt: row.getDateTime('updated_at'),
     version: row.getInt('version'),
+    deletedAt: row.getDateTimeOrNull('deleted_at'),
   ),
   applyRelations: (entity, relations) => User(
     id: entity.id,
@@ -80,6 +88,7 @@ final EntityMeta<User> $UserMeta = EntityMeta<User>(
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
     version: entity.version,
+    deletedAt: entity.deletedAt,
     posts: (relations['posts'] as List<Post>?) ?? entity.posts,
   ),
 );
@@ -94,7 +103,8 @@ final class $UserFields implements EntityFields<$UserFields> {
       role = Field(meta.column('role'), qualifier: qualifier),
       createdAt = Field(meta.column('created_at'), qualifier: qualifier),
       updatedAt = Field(meta.column('updated_at'), qualifier: qualifier),
-      version = Field(meta.column('version'), qualifier: qualifier);
+      version = Field(meta.column('version'), qualifier: qualifier),
+      deletedAt = Field(meta.column('deleted_at'), qualifier: qualifier);
   @override
   final EntityMeta<User> meta;
 
@@ -114,6 +124,7 @@ final class $UserFields implements EntityFields<$UserFields> {
     'createdAt': 'created_at',
     'updatedAt': 'updated_at',
     'version': 'version',
+    'deletedAt': 'deleted_at',
   };
 
   final Field<int> id;
@@ -123,6 +134,7 @@ final class $UserFields implements EntityFields<$UserFields> {
   final Field<DateTime> createdAt;
   final Field<DateTime> updatedAt;
   final Field<int> version;
+  final Field<DateTime?> deletedAt;
 }
 
 final class UserInsert implements InsertValues {
@@ -130,16 +142,19 @@ final class UserInsert implements InsertValues {
     required this.email,
     required this.displayName,
     required this.role,
+    this.deletedAt,
   });
   final String email;
   final String displayName;
   final Role role;
+  final DateTime? deletedAt;
 
   @override
   Map<String, Object?> toColumnValues() => {
     'email': email,
     'display_name': displayName,
     'role': role.name,
+    if (deletedAt != null) 'deleted_at': deletedAt,
   };
 }
 
@@ -253,6 +268,12 @@ final class UserQuery {
   String toSql() => _query.toSql();
 
   Future<bool> exists() => _query.exists();
+
+  Future<int> softDelete() => _query.softDelete();
+
+  Future<int> restore() => _query.restore();
+
+  Future<int> forceDelete() => _query.forceDelete();
 
   Future<int> delete() => _query.delete();
 
@@ -634,6 +655,12 @@ final class PostQuery {
   String toSql() => _query.toSql();
 
   Future<bool> exists() => _query.exists();
+
+  Future<int> softDelete() => _query.softDelete();
+
+  Future<int> restore() => _query.restore();
+
+  Future<int> forceDelete() => _query.forceDelete();
 
   Future<int> delete() => _query.delete();
 

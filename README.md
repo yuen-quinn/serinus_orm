@@ -34,6 +34,7 @@ Implemented:
 - optimistic locking with `expectedVersion` and `OrmConflictError`
 - batched `insertMany` / `upsertMany` with a parameter budget
 - composite primary keys (table-level `PRIMARY KEY`, multi-column `findByPk`)
+- soft delete lifecycle: `softDelete()`, `restore()`, `forceDelete()`
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
@@ -236,6 +237,18 @@ try {
 The version column must use `@Version`, and assigning it directly together with
 `expectedVersion` is rejected.
 
+### Soft delete lifecycle
+
+```dart
+await Users.where((u) => u.id.eq(id)).softDelete();  // sets deleted_at
+await Users.where((u) => u.id.eq(id)).restore();     // clears deleted_at
+await Users.where((u) => u.id.eq(id)).forceDelete(); // real DELETE
+```
+
+`softDelete` and `restore` also refresh `updated_at` and bump `version`.
+`restore` and `forceDelete` include soft-deleted rows, so a normal `where` can
+reach a hidden row. All three require a predicate and a `@SoftDelete` column.
+
 ### Composite keys
 
 An entity with more than one `@Id` field becomes a composite-key table. Every
@@ -253,7 +266,8 @@ class Membership {
 }
 ```
 
-DDL emits one table constraint, `PRIMARY KEY ("tenant_id", "id")`. Pass key
+DDL emits one table constraint, `PRIMARY KEY ("tenant_id", "id")`. Migrations
+declare it with `createTableSpec(..., primaryKey: ['tenant_id', 'id'])`. Pass key
 values in declaration order:
 
 ```dart

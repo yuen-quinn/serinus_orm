@@ -30,6 +30,9 @@ class User {
   @Version()
   final int version;
 
+  @SoftDelete()
+  final DateTime? deletedAt;
+
   User({
     required this.id,
     required this.email,
@@ -39,6 +42,7 @@ class User {
     required this.createdAt,
     required this.updatedAt,
     required this.version,
+    this.deletedAt,
   });
 }
 

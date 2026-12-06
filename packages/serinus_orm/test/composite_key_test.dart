@@ -52,6 +52,27 @@ void main() {
     expect(sql, isNot(contains('"tenant_id" bigint NOT NULL PRIMARY KEY')));
   });
 
+  test('migration DSL renders a composite key constraint', () async {
+    final session = FakeSession();
+    OrmContext.setDefault(session);
+
+    await MigrationBuilder(session).createTableSpec(
+      'memberships_prefixed',
+      columns: const [
+        ColumnSpec('tenant_id', ColumnType.bigint, primaryKey: true),
+        ColumnSpec('id', ColumnType.bigint, primaryKey: true),
+        ColumnSpec('role', ColumnType.text),
+      ],
+      primaryKey: const ['tenant_id', 'id'],
+    );
+
+    expect(session.lastSql, contains('PRIMARY KEY ("tenant_id", "id")'));
+    expect(
+      session.lastSql,
+      isNot(contains('"tenant_id" bigint NOT NULL PRIMARY KEY')),
+    );
+  });
+
   test('single key still renders an inline primary key', () {
     final sql = SchemaSync.createStatements(testUserMeta).first;
 

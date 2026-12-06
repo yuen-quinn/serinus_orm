@@ -397,6 +397,14 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln();
     buffer.writeln('  Future<bool> exists() => _query.exists();');
     buffer.writeln();
+    buffer.writeln(
+      '  Future<int> softDelete() => _query.softDelete();',
+    );
+    buffer.writeln();
+    buffer.writeln('  Future<int> restore() => _query.restore();');
+    buffer.writeln();
+    buffer.writeln('  Future<int> forceDelete() => _query.forceDelete();');
+    buffer.writeln();
     buffer.writeln('  Future<int> delete() => _query.delete();');
     buffer.writeln();
     buffer.writeln(

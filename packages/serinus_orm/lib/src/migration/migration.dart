@@ -245,18 +245,29 @@ final class MigrationBuilder {
     }
   }
 
+  ///
+  /// [primaryKey] declares a composite key as a table constraint. When it is
+  /// empty the key is the first column flagged `primaryKey`.
   Future<void> createTableSpec(
     String table, {
     String? schema,
     required List<ColumnSpec> columns,
+    List<String> primaryKey = const [],
     List<IndexMeta> indexes = const [],
   }) async {
-    final columnSql = columns
-        .map((column) => SchemaSync.columnDefinition(column.toColumnMeta()))
-        .join(', ');
+    final composite = primaryKey.length > 1;
+    final parts = <String>[
+      for (final column in columns)
+        SchemaSync.columnDefinition(
+          column.toColumnMeta(),
+          inlinePrimaryKey: !composite,
+        ),
+      if (composite)
+        'PRIMARY KEY (${primaryKey.map(quoteColumn).join(', ')})',
+    ];
     await session.execute(
       'CREATE TABLE IF NOT EXISTS ${quoteTable(table, schema: schema)} '
-      '($columnSql)',
+      '(${parts.join(', ')})',
     );
     for (final index in indexes) {
       await session.execute(
