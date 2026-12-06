@@ -174,6 +174,27 @@ final class UserQuery {
 
   UserQuery distinct() => UserQuery(_query.distinct());
 
+  UserQuery distinctOn(List<Field<Object?>> Function($UserFields) fields) =>
+      UserQuery(_query.distinctOn(fields($userFields)));
+
+  UserQuery whereExists(SubquerySource subquery) =>
+      UserQuery(_query.whereExists(subquery));
+
+  UserQuery whereNotExists(SubquerySource subquery) =>
+      UserQuery(_query.whereNotExists(subquery));
+
+  UserQuery whereAny(Iterable<Predicate Function($UserFields)> predicates) =>
+      UserQuery(
+        _query.whereAny([
+          for (final predicate in predicates) predicate($userFields),
+        ]),
+      );
+
+  UserQuery whereIf(
+    bool condition,
+    Predicate Function($UserFields) predicate,
+  ) => UserQuery(_query.whereIf(condition, predicate($userFields)));
+
   F joinFields<R, F>(RelationRef<User, R, F> relation, {String? alias}) =>
       _query.fields(relation, alias: alias);
 
@@ -485,6 +506,27 @@ final class PostQuery {
   PostQuery alias(String alias) => PostQuery(_query.alias(alias));
 
   PostQuery distinct() => PostQuery(_query.distinct());
+
+  PostQuery distinctOn(List<Field<Object?>> Function($PostFields) fields) =>
+      PostQuery(_query.distinctOn(fields($postFields)));
+
+  PostQuery whereExists(SubquerySource subquery) =>
+      PostQuery(_query.whereExists(subquery));
+
+  PostQuery whereNotExists(SubquerySource subquery) =>
+      PostQuery(_query.whereNotExists(subquery));
+
+  PostQuery whereAny(Iterable<Predicate Function($PostFields)> predicates) =>
+      PostQuery(
+        _query.whereAny([
+          for (final predicate in predicates) predicate($postFields),
+        ]),
+      );
+
+  PostQuery whereIf(
+    bool condition,
+    Predicate Function($PostFields) predicate,
+  ) => PostQuery(_query.whereIf(condition, predicate($postFields)));
 
   F joinFields<R, F>(RelationRef<Post, R, F> relation, {String? alias}) =>
       _query.fields(relation, alias: alias);

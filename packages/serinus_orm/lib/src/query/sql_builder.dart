@@ -22,7 +22,14 @@ final class SqlBuilder {
   /// Dialect used to quote identifiers and render placeholders.
   final SqlDialect dialect;
 
+  /// Parameters bound by this statement, in placeholder order.
   final List<Object?> parameters = [];
+
+  /// Outer builder used to share numbering with an embedded subquery.
+  SqlBuilder? _nested;
+
+  /// Links this nested builder to the statement that embeds it.
+  set nestedIn(SqlBuilder? outer) => _nested = outer;
 
   /// Default qualifier applied to columns that have none of their own.
   ///
@@ -50,16 +57,23 @@ final class SqlBuilder {
   String bind(Object? value) {
     if (value is VectorParameter) return bindVector(value.values);
     if (inlineLiterals) return _literal(value);
-    parameters.add(value);
-    return dialect.placeholder(parameters.length);
+    return _bind(value);
   }
 
   /// Binds a pgvector value with the explicit `::vector` cast the driver needs.
   String bindVector(List<double> values) {
     final parameter = VectorParameter(values);
     if (inlineLiterals) return _literal(parameter);
-    parameters.add(parameter.text);
-    return dialect.vectorParameter(dialect.placeholder(parameters.length));
+    return dialect.vectorParameter(_bind(parameter.text));
+  }
+
+  /// Binds through the outer builder when a nested statement is being rendered,
+  /// so its `$n` placeholders continue the outer numbering instead of restarting.
+  String _bind(Object? value) {
+    final nested = _nested;
+    if (nested != null) return nested.bind(value);
+    parameters.add(value);
+    return dialect.placeholder(parameters.length);
   }
 
   static String _literal(Object? value) {

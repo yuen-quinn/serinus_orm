@@ -14,6 +14,7 @@ final class SelectCompiler {
     SqlBuilder builder, {
     required String target,
     required bool distinct,
+    String? distinctOn,
     required String fromWhere,
     List<String> orderBy = const [],
     int? limit,
@@ -24,7 +25,11 @@ final class SelectCompiler {
     String? having,
   }) {
     final buffer = StringBuffer('SELECT ');
-    if (distinct) buffer.write('DISTINCT ');
+    if (distinctOn != null) {
+      buffer.write('DISTINCT ON ($distinctOn) ');
+    } else if (distinct) {
+      buffer.write('DISTINCT ');
+    }
     buffer
       ..write(target)
       ..write(' FROM ')

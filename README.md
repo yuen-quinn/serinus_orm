@@ -37,6 +37,8 @@ Implemented:
 - shared `QuerySpec` state and a single `SelectCompiler` for every `SELECT`
 - `toSql()` / `toQueryPlan()` for inspecting compiled SQL
 - optional SQL logging with elapsed time (`logQueries`, `queryLogger`)
+- `EXISTS` / `NOT EXISTS` / `IN` subqueries sharing parameter numbering
+- `whereIf` / `whereAll` / `whereAny`, `distinctOn`, typed `CASE` / `COALESCE`
 - projections, aggregates, GROUP BY / HAVING, window functions
 - offset pagination and keyset/cursor pagination
 - typed JSONB path predicates and projections
@@ -45,9 +47,10 @@ Implemented:
 
 Not implemented yet:
 
-- CTEs and typed subqueries
+- CTEs (`WITH`)
+- UNION / INTERSECT / EXCEPT
+- typed projection results (`selectAs<T>`)
 - full-text search helpers
-- pgvector (intentionally out of scope)
 
 ## Query example
 
@@ -178,6 +181,75 @@ final rows = await query
 `COUNT(DISTINCT base.id)` only when a join could repeat base rows, so a
 `belongsTo` join still compiles to `COUNT(*)`. Joins are not allowed on
 `update()` or `delete()`.
+
+## Subqueries and conditional filters
+
+`whereExists`, `whereNotExists` and `whereInSubquery` embed a query without any
+SQL strings. Parameters from the outer and inner statement are numbered
+together, so the generated SQL is safe to log and reuse.
+
+```dart
+final adminsWithoutPosts = await Users
+    .whereNotExists(
+      Posts.query()
+          .where((p) => p.authorId.eqExpr(Users.fields.id.expr))
+          .select((p) => [p.id.named('id')]),
+    )
+    .toList();
+
+final postsByAdmins = await Posts
+    .whereInSubquery(
+      Posts.fields.authorId,
+      Users.query()
+          .where((u) => u.role.eq(Role.admin))
+          .select((u) => [u.id.named('id')]),
+    )
+    .toList();
+```
+
+Conditional filters keep one query chain readable:
+
+```dart
+final query = Users.query()
+    .whereIf(!includeDeleted, (u) => u.deletedAt.isNull())
+    .whereAny([
+      (u) => u.email.ilike('%@example.com'),
+      (u) => u.displayName.isNotNull(),
+    ]);
+```
+
+`whereAll` adds predicates with `AND`; `whereAny` wraps them in `(... OR ...)`.
+
+`distinctOn` selects the first row of each group, for example the latest post
+per author:
+
+```dart
+final latest = await Posts.query()
+    .distinctOn((p) => [p.authorId])
+    .orderBy((p) => p.createdAt.desc())
+    .orderBy((p) => p.id.desc())
+    .toList();
+```
+
+CASE expressions stay typed:
+
+```dart
+final rows = await Posts.query()
+    .select((p) => [
+      SqlFunctions.caseWhen<String>(
+        branches: [
+          CaseBranch(p.published.eq(true), ValueExpression('live')),
+        ],
+        otherwise: ValueExpression('draft'),
+      ).named('state'),
+    ])
+    .toList();
+```
+
+`SqlFunctions` also exposes `coalesceOf`, `greatest`, `least` and `count`.
+
+`EntityQuery` and `ProjectedQuery` implement `SubquerySource`, so either can be
+used inside `EXISTS` or `IN`. `FOR UPDATE` is rejected inside a subquery.
 
 ## Projections and aggregates
 

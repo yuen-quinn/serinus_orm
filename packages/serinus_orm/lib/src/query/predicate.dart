@@ -1,6 +1,15 @@
 import '../metadata/metadata.dart';
 import 'column_ref.dart';
+import 'expression.dart';
 import 'sql_builder.dart';
+
+/// A boolean expression usable as an operand as well as a predicate.
+///
+/// Comparisons built from `Expression` return this type, so they can be combined
+/// with column predicates using `and` / `or`, or filtered with `whereExists`.
+abstract interface class BooleanExpr implements Predicate {
+  Expression<Object?> get expression;
+}
 
 /// A boolean expression compiled into a parameterised SQL predicate.
 abstract class Predicate {
@@ -214,6 +223,19 @@ Predicate likePredicate(
 
 Predicate constantPredicate(bool value) => _ConstantPredicate(value);
 
+/// Groups [predicates] into `(a OR b OR ...)`.
+///
+/// Returns [constantPredicate]`(false)` for an empty list.
+Predicate orPredicate(Iterable<Predicate> predicates) {
+  final list = predicates.toList(growable: false);
+  if (list.isEmpty) return _ConstantPredicate(false);
+  var combined = list.first;
+  for (final predicate in list.skip(1)) {
+    combined = combined.or(predicate);
+  }
+  return combined;
+}
+
 /// Compares two columns, for example a join's foreign and primary key.
 Predicate columnEquals(
   ColumnMeta left,
@@ -260,3 +282,43 @@ Predicate likeRefPredicate(
   String pattern, {
   bool caseInsensitive = false,
 }) => _LikePredicate(column, pattern, caseInsensitive: caseInsensitive);
+
+/// A query that can be compiled as a subquery.
+abstract interface class SubquerySource {
+  /// Renders `SELECT ...` without FOR UPDATE.
+  ///
+  /// [outer] receives the bound parameters so a subquery shares the numbering
+  /// of the statement that embeds it.
+  String compileScalar([SqlBuilder? outer]);
+}
+
+final class ExistsPredicate extends Predicate {
+  const ExistsPredicate(this.subquery);
+
+  final SubquerySource subquery;
+
+  @override
+  String compile(SqlBuilder builder) =>
+      'EXISTS (${subquery.compileScalar(builder)})';
+}
+
+final class NotExistsPredicate extends Predicate {
+  const NotExistsPredicate(this.subquery);
+
+  final SubquerySource subquery;
+
+  @override
+  String compile(SqlBuilder builder) =>
+      'NOT EXISTS (${subquery.compileScalar(builder)})';
+}
+
+final class InSubqueryPredicate extends Predicate {
+  const InSubqueryPredicate(this.column, this.subquery);
+
+  final ColumnRef column;
+  final SubquerySource subquery;
+
+  @override
+  String compile(SqlBuilder builder) =>
+      '${column.sql(builder)} IN (${subquery.compileScalar(builder)})';
+}

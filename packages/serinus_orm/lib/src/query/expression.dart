@@ -13,23 +13,17 @@ abstract class Expression<T> {
 
   String compile(SqlBuilder builder);
 
-  Predicate eq(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.eq, value);
+  Predicate eq(T value) => _compare(CompareOperator.eq, value);
 
-  Predicate neq(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.neq, value);
+  Predicate neq(T value) => _compare(CompareOperator.neq, value);
 
-  Predicate gt(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.gt, value);
+  Predicate gt(T value) => _compare(CompareOperator.gt, value);
 
-  Predicate gte(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.gte, value);
+  Predicate gte(T value) => _compare(CompareOperator.gte, value);
 
-  Predicate lt(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.lt, value);
+  Predicate lt(T value) => _compare(CompareOperator.lt, value);
 
-  Predicate lte(T value) =>
-      _ExpressionComparePredicate(this, CompareOperator.lte, value);
+  Predicate lte(T value) => _compare(CompareOperator.lte, value);
 
   Predicate inList(Iterable<T> values) =>
       _ExpressionInPredicate(this, values.toList(growable: false));
@@ -47,6 +41,25 @@ abstract class Expression<T> {
   Predicate ilike(String pattern) =>
       _ExpressionLikePredicate(this, pattern, caseInsensitive: true);
 
+  /// Compares this expression with another expression, for example a column.
+  Predicate eqExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.eq, other);
+
+  Predicate neqExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.neq, other);
+
+  Predicate gtExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.gt, other);
+
+  Predicate gteExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.gte, other);
+
+  Predicate ltExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.lt, other);
+
+  Predicate lteExpr(Expression<Object?> other) =>
+      _ExpressionCompareExpressionPredicate(this, CompareOperator.lte, other);
+
   /// Treats this expression as a boolean predicate.
   Predicate asPredicate() => _BooleanExpressionPredicate(this);
 
@@ -55,6 +68,17 @@ abstract class Expression<T> {
 
   /// Projects this expression under [alias].
   Selection named(String alias) => ExpressionSelection(this, alias: alias);
+
+  BooleanExpr _compare(CompareOperator operator, Object? value) {
+    if (value == null) {
+      final isNull = operator == CompareOperator.eq;
+      if (operator != CompareOperator.eq && operator != CompareOperator.neq) {
+        throw ArgumentError('Cannot compare with null using ${operator.name}');
+      }
+      return _ExpressionNullPredicate(this, isNull: isNull);
+    }
+    return _ExpressionComparePredicate(this, operator, value);
+  }
 }
 
 /// A column reference.
@@ -189,21 +213,36 @@ String _castType(ColumnType type) => switch (type) {
   ColumnType.vector => 'vector',
 };
 
-final class _ExpressionComparePredicate extends Predicate {
-  const _ExpressionComparePredicate(this.left, this.operator, this.value);
+final class _ExpressionComparePredicate extends Predicate
+    implements BooleanExpr {
+  const _ExpressionComparePredicate(this.expression, this.operator, this.value);
 
-  final Expression<Object?> left;
+  @override
+  final Expression<Object?> expression;
   final CompareOperator operator;
   final Object? value;
 
   @override
-  String compile(SqlBuilder builder) {
-    if (value == null) {
-      final isNull = operator == CompareOperator.eq;
-      return '${left.compile(builder)} IS ${isNull ? '' : 'NOT '}NULL';
-    }
-    return '${left.compile(builder)} ${operator.sql} ${builder.bind(value)}';
-  }
+  String compile(SqlBuilder builder) =>
+      '${expression.compile(builder)} ${operator.sql} ${builder.bind(value)}';
+}
+
+final class _ExpressionCompareExpressionPredicate extends Predicate
+    implements BooleanExpr {
+  const _ExpressionCompareExpressionPredicate(
+    this.expression,
+    this.operator,
+    this.other,
+  );
+
+  @override
+  final Expression<Object?> expression;
+  final CompareOperator operator;
+  final Expression<Object?> other;
+
+  @override
+  String compile(SqlBuilder builder) =>
+      '${expression.compile(builder)} ${operator.sql} ${other.compile(builder)}';
 }
 
 final class _ExpressionInPredicate extends Predicate {
@@ -233,15 +272,16 @@ final class _ExpressionBetweenPredicate extends Predicate {
       '${builder.bind(lower)} AND ${builder.bind(upper)}';
 }
 
-final class _ExpressionNullPredicate extends Predicate {
-  const _ExpressionNullPredicate(this.left, {required this.isNull});
+final class _ExpressionNullPredicate extends Predicate implements BooleanExpr {
+  const _ExpressionNullPredicate(this.expression, {required this.isNull});
 
-  final Expression<Object?> left;
+  @override
+  final Expression<Object?> expression;
   final bool isNull;
 
   @override
   String compile(SqlBuilder builder) =>
-      '${left.compile(builder)} IS ${isNull ? '' : 'NOT '}NULL';
+      '${expression.compile(builder)} IS ${isNull ? '' : 'NOT '}NULL';
 }
 
 final class _ExpressionLikePredicate extends Predicate {
@@ -341,6 +381,71 @@ final class SqlFunctions {
 
   static Expression<Object?> castToText(Expression<Object?> value) =>
       value.cast(ColumnType.text);
+
+  /// `COUNT(expr)` over an arbitrary expression.
+  static Expression<int> count(
+    Expression<Object?> value, {
+    bool distinct = false,
+  }) => SqlFunction<int>('count', [value], distinct: distinct);
+
+  /// `COALESCE(a, b, ...)` preserving the first non-null expression.
+  static Expression<T> coalesceOf<T>(List<Expression<T>> values) =>
+      SqlFunction<T>('coalesce', values);
+
+  /// `CASE WHEN cond THEN then WHEN ... ELSE otherwise END`.
+  ///
+  /// A CASE without `ELSE` returns SQL `NULL`.
+  static Expression<T> caseWhen<T>({
+    required List<CaseBranch> branches,
+    Expression<T>? otherwise,
+  }) => CaseExpression<T>(branches: branches, otherwise: otherwise);
+
+  /// `GREATEST(a, b, ...)`.
+  static Expression<T> greatest<T>(List<Expression<T>> values) =>
+      SqlFunction<T>('greatest', values);
+
+  /// `LEAST(a, b, ...)`.
+  static Expression<T> least<T>(List<Expression<T>> values) =>
+      SqlFunction<T>('least', values);
+}
+
+/// One `WHEN condition THEN result` branch of a `CASE` expression.
+final class CaseBranch {
+  const CaseBranch(this.condition, this.result);
+
+  final Predicate condition;
+  final Expression<Object?> result;
+}
+
+/// A SQL `CASE` expression.
+final class CaseExpression<T> extends Expression<T> {
+  const CaseExpression({required this.branches, this.otherwise});
+
+  final List<CaseBranch> branches;
+  final Expression<T>? otherwise;
+
+  @override
+  String compile(SqlBuilder builder) {
+    if (branches.isEmpty) {
+      throw ArgumentError.value(branches, 'branches', 'Cannot be empty');
+    }
+    final buffer = StringBuffer('(CASE');
+    for (final branch in branches) {
+      buffer
+        ..write(' WHEN ')
+        ..write(branch.condition.compile(builder))
+        ..write(' THEN ')
+        ..write(branch.result.compile(builder));
+    }
+    final fallback = otherwise;
+    if (fallback != null) {
+      buffer
+        ..write(' ELSE ')
+        ..write(fallback.compile(builder));
+    }
+    buffer.write(' END)');
+    return buffer.toString();
+  }
 }
 
 /// Concatenates two expressions with the SQL `||` operator.

@@ -287,6 +287,41 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln('  $queryName distinct() => $queryName(_query.distinct());');
     buffer.writeln();
     buffer.writeln(
+      '  $queryName distinctOn(List<Field<Object?>> Function($fieldsClass) '
+      'fields) =>\n'
+      '      $queryName(_query.distinctOn(fields($fieldsInstance)));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName whereExists(SubquerySource subquery) =>\n'
+      '      $queryName(_query.whereExists(subquery));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName whereNotExists(SubquerySource subquery) =>\n'
+      '      $queryName(_query.whereNotExists(subquery));',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName whereAny(\n'
+      '    Iterable<Predicate Function($fieldsClass)> predicates,\n'
+      '  ) =>\n'
+      '      $queryName(\n'
+      '        _query.whereAny([\n'
+      '          for (final predicate in predicates) predicate($fieldsInstance),\n'
+      '        ]),\n'
+      '      );',
+    );
+    buffer.writeln();
+    buffer.writeln(
+      '  $queryName whereIf(\n'
+      '    bool condition,\n'
+      '    Predicate Function($fieldsClass) predicate,\n'
+      '  ) =>\n'
+      '      $queryName(_query.whereIf(condition, predicate($fieldsInstance)));',
+    );
+    buffer.writeln();
+    buffer.writeln(
       '  F joinFields<R, F>(RelationRef<$className, R, F> relation, '
       '{String? alias}) =>\n'
       '      _query.fields(relation, alias: alias);',

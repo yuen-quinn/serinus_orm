@@ -47,7 +47,7 @@ final class JoinSpec {
 }
 
 /// A lazy query over one entity table.
-final class EntityQuery<T> {
+final class EntityQuery<T> implements SubquerySource {
   EntityQuery(
     this.session,
     this.meta, {
@@ -62,6 +62,7 @@ final class EntityQuery<T> {
     String? alias,
     List<JoinSpec> joins = const [],
     bool distinct = false,
+    List<ColumnRef> distinctOn = const [],
   }) : _spec = QuerySpec<T>(
          session: session,
          meta: meta,
@@ -75,6 +76,7 @@ final class EntityQuery<T> {
          alias: alias,
          joins: joins,
          distinct: distinct,
+         distinctOn: distinctOn,
        ),
        _includes = includes;
 
@@ -108,6 +110,43 @@ final class EntityQuery<T> {
       throw ArgumentError.value(alias, 'alias', 'Must not be empty');
     }
     return _withSpec(_spec.copyWith(alias: alias));
+  }
+
+  /// Filters on `EXISTS (subquery)`.
+  EntityQuery<T> whereExists(SubquerySource subquery) =>
+      where(ExistsPredicate(subquery));
+
+  /// Filters on `NOT EXISTS (subquery)`.
+  EntityQuery<T> whereNotExists(SubquerySource subquery) =>
+      where(NotExistsPredicate(subquery));
+
+  /// Adds [predicate] only when [condition] is true.
+  EntityQuery<T> whereIf(bool condition, Predicate predicate) =>
+      condition ? where(predicate) : this;
+
+  /// Adds one predicate per item, joined with `AND`.
+  EntityQuery<T> whereAll(Iterable<Predicate> predicates) {
+    var query = this;
+    for (final predicate in predicates) {
+      query = query.where(predicate);
+    }
+    return query;
+  }
+
+  /// Adds `(a OR b OR ...)` as a single predicate.
+  EntityQuery<T> whereAny(Iterable<Predicate> predicates) =>
+      where(orPredicate(predicates));
+
+  /// Selects the first row of each group of [fields].
+  ///
+  /// Compiles to PostgreSQL `DISTINCT ON (...)`.
+  EntityQuery<T> distinctOn(List<Field<Object?>> fields) {
+    if (fields.isEmpty) {
+      throw ArgumentError.value(fields, 'fields', 'Cannot be empty');
+    }
+    return _withSpec(
+      _spec.copyWith(distinctOn: fields.map((field) => field.ref).toList()),
+    );
   }
 
   /// Selects distinct base rows.
@@ -265,6 +304,7 @@ final class EntityQuery<T> {
       alias: next.alias,
       joins: next.joins,
       distinct: next.distinct,
+      distinctOn: next.distinctOn,
     );
   }
 
@@ -279,6 +319,25 @@ final class EntityQuery<T> {
 
   /// Compiled SQL for this query.
   String toSql() => toQueryPlan().sql;
+
+  /// Filters on `column IN (subquery)`.
+  EntityQuery<T> whereInSubquery(
+    Field<Object?> column,
+    SubquerySource subquery,
+  ) => where(InSubqueryPredicate(column.ref, subquery));
+
+  /// Compiles this query as a subquery, without FOR UPDATE.
+  ///
+  /// Used by `whereExists`, `whereNotExists` and `whereInSubquery`. The
+  /// subquery gets its own builder so it never inherits the outer default
+  /// qualifier.
+  @override
+  String compileScalar([SqlBuilder? outer]) {
+    if (_spec.forUpdate) {
+      throw UnsupportedError('FOR UPDATE cannot be used inside a subquery');
+    }
+    return _selectSql(_spec.createBuilder(nestedIn: outer));
+  }
 
   Future<List<T>> toList() async {
     final plan = toQueryPlan();
@@ -501,11 +560,17 @@ final class EntityQuery<T> {
     if (_spec.forUpdate && _spec.hasJoins) {
       throw UnsupportedError('FOR UPDATE cannot be combined with joins');
     }
+    if (_spec.distinct && _spec.distinctOn.isNotEmpty) {
+      throw StateError('distinct() and distinctOn() cannot be combined');
+    }
 
     return SelectCompiler.compile(
       builder,
       target: _spec.qualifiesBase ? _spec.baseStar(builder) : '*',
       distinct: _spec.distinct,
+      distinctOn: _spec.distinctOn.isEmpty
+          ? null
+          : SelectCompiler.columns(builder, _spec.distinctOn),
       fromWhere: _spec.fromWhere(builder),
       orderBy: [for (final order in _spec.orderBy) order.compile(builder)],
       limit: limitOverride ?? _spec.limit,
@@ -525,7 +590,7 @@ final class EntityQuery<T> {
 }
 
 /// A query that returns selected columns and aggregates.
-final class ProjectedQuery<T, F> {
+final class ProjectedQuery<T, F> implements SubquerySource {
   ProjectedQuery(
     this._source,
     this.fields,
@@ -581,6 +646,14 @@ final class ProjectedQuery<T, F> {
 
   /// Compiled SQL for this projected query.
   String toSql() => toQueryPlan().sql;
+
+  @override
+  String compileScalar([SqlBuilder? outer]) {
+    if (_spec.forUpdate) {
+      throw UnsupportedError('FOR UPDATE cannot be used inside a subquery');
+    }
+    return _sql(_spec.createBuilder(nestedIn: outer));
+  }
 
   Future<List<DbRow>> toList() async {
     final plan = toQueryPlan();

@@ -1,6 +1,7 @@
 import '../dialect/dialect_registry.dart';
 import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
+import 'column_ref.dart';
 import 'entity_query.dart' show JoinSpec, JoinType;
 import 'field.dart' show OrderBy;
 import 'predicate.dart';
@@ -24,6 +25,7 @@ final class QuerySpec<T> {
     this.alias,
     this.joins = const [],
     this.distinct = false,
+    this.distinctOn = const [],
   });
 
   final Object session;
@@ -41,6 +43,9 @@ final class QuerySpec<T> {
   final List<JoinSpec> joins;
   final bool distinct;
 
+  /// Columns for PostgreSQL `DISTINCT ON`.
+  final List<ColumnRef> distinctOn;
+
   SqlDialect get dialect => dialectFor((session as dynamic).dialect as String);
 
   bool get hasJoins => joins.isNotEmpty;
@@ -57,8 +62,12 @@ final class QuerySpec<T> {
   String? get baseFieldQualifier => qualifiesBase ? baseQualifier : null;
 
   /// Builds a dialect-aware builder preconfigured for this query.
-  SqlBuilder createBuilder() =>
-      SqlBuilder(dialect: dialect, defaultQualifier: baseFieldQualifier);
+  ///
+  /// [nestedIn] links a subquery to the outer statement so bound values keep a
+  /// single numbering and land on the outer parameter list.
+  SqlBuilder createBuilder({SqlBuilder? nestedIn}) =>
+      SqlBuilder(dialect: dialect, defaultQualifier: baseFieldQualifier)
+        ..nestedIn = nestedIn;
 
   String fromTable([SqlBuilder? builder]) {
     final target = builder?.dialect ?? dialect;
@@ -128,6 +137,7 @@ final class QuerySpec<T> {
     String? alias,
     List<JoinSpec>? joins,
     bool? distinct,
+    List<ColumnRef>? distinctOn,
   }) {
     return QuerySpec<T>(
       session: session,
@@ -142,6 +152,7 @@ final class QuerySpec<T> {
       alias: alias ?? this.alias,
       joins: joins ?? this.joins,
       distinct: distinct ?? this.distinct,
+      distinctOn: distinctOn ?? this.distinctOn,
     );
   }
 }
