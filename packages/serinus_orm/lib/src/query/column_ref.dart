@@ -9,9 +9,6 @@ import 'sql_builder.dart';
 base class ColumnRef {
   const ColumnRef(this.column, {this.qualifier, this.meta});
 
-  /// Creates a reference from a bare column name.
-  const ColumnRef.named(this.column, {this.qualifier}) : meta = null;
-
   /// Column name.
   final String column;
 
@@ -57,11 +54,7 @@ base class ColumnRef {
 /// joined statement can qualify base columns without changing the field. Keys
 /// created during eager builds keep [ColumnRef.withQualifier] semantics.
 final class QualifiedColumn extends ColumnRef {
-  const QualifiedColumn(
-    super.column, {
-    super.qualifier,
-    super.meta,
-  });
+  const QualifiedColumn(super.column, {super.qualifier, super.meta});
 
   @override
   String sql(SqlBuilder builder) {

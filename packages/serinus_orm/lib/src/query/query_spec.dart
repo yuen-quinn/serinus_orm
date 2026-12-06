@@ -1,0 +1,147 @@
+import '../dialect/dialect_registry.dart';
+import '../dialect/sql_dialect.dart';
+import '../metadata/metadata.dart';
+import 'entity_query.dart' show JoinSpec, JoinType;
+import 'field.dart' show OrderBy;
+import 'predicate.dart';
+import 'sql_builder.dart';
+
+/// Immutable query state shared by [EntityQuery] and [ProjectedQuery].
+///
+/// Keeping the state in one place lets the SELECT, COUNT and mutation
+/// compilers read the same FROM/JOIN/WHERE fragment without copying rules.
+final class QuerySpec<T> {
+  QuerySpec({
+    required this.session,
+    required this.meta,
+    this.where = const [],
+    this.orderBy = const [],
+    this.limit,
+    this.offset,
+    this.forUpdate = false,
+    this.skipLocked = false,
+    this.withDeleted = false,
+    this.alias,
+    this.joins = const [],
+    this.distinct = false,
+  });
+
+  final Object session;
+  final EntityMeta<T> meta;
+  final List<Predicate> where;
+  final List<OrderBy> orderBy;
+  final int? limit;
+  final int? offset;
+  final bool forUpdate;
+  final bool skipLocked;
+  final bool withDeleted;
+
+  /// Optional alias for the base table.
+  final String? alias;
+  final List<JoinSpec> joins;
+  final bool distinct;
+
+  SqlDialect get dialect => dialectFor((session as dynamic).dialect as String);
+
+  bool get hasJoins => joins.isNotEmpty;
+
+  /// True when the base table must be qualified in SQL.
+  bool get qualifiesBase => hasJoins || alias != null;
+
+  String get baseQualifier => alias ?? OrmNaming.table(meta.table);
+
+  /// The qualifier applied to unqualified base fields.
+  ///
+  /// Plain queries leave columns bare. Joined or aliased queries qualify them
+  /// so the base table stays unambiguous.
+  String? get baseFieldQualifier => qualifiesBase ? baseQualifier : null;
+
+  /// Builds a dialect-aware builder preconfigured for this query.
+  SqlBuilder createBuilder() =>
+      SqlBuilder(dialect: dialect, defaultQualifier: baseFieldQualifier);
+
+  String fromTable([SqlBuilder? builder]) {
+    final target = builder?.dialect ?? dialect;
+    final table = target.quoteTable(meta.table, schema: meta.schema);
+    if (alias == null) return table;
+    return '$table AS ${target.quoteIdentifier(alias!)}';
+  }
+
+  String baseStar([SqlBuilder? builder]) =>
+      '${(builder?.dialect ?? dialect).quoteIdentifier(baseQualifier)}.*';
+
+  String table() => dialect.quoteTable(meta.table, schema: meta.schema);
+
+  String joinClause(SqlBuilder builder) {
+    final buffer = StringBuffer();
+    for (final join in joins) {
+      buffer
+        ..write(' ${join.type.sql} ')
+        ..write(
+          builder.dialect.quoteTable(
+            join.target.table,
+            schema: join.target.schema,
+          ),
+        )
+        ..write(' AS ')
+        ..write(builder.dialect.quoteIdentifier(join.alias));
+      if (join.type == JoinType.cross) continue;
+      final on = join.on
+          .map((predicate) => predicate.compile(builder))
+          .join(' AND ');
+      buffer.write(' ON $on');
+    }
+    return buffer.toString();
+  }
+
+  /// Compiles the WHERE clause, including the implicit soft-delete filter.
+  String? compileWhere(SqlBuilder builder) {
+    final predicates = <Predicate>[...where];
+    if (!withDeleted) {
+      final softDelete = meta.softDeleteColumn;
+      if (softDelete != null) {
+        predicates.add(nullPredicate(softDelete, isNull: true));
+      }
+    }
+    if (predicates.isEmpty) return null;
+    return predicates
+        .map((predicate) => predicate.compile(builder))
+        .join(' AND ');
+  }
+
+  /// `FROM ... [JOIN ...] [WHERE ...]`
+  String fromWhere(SqlBuilder builder) {
+    final buffer = StringBuffer(fromTable(builder))..write(joinClause(builder));
+    final where = compileWhere(builder);
+    if (where != null) buffer.write(' WHERE $where');
+    return buffer.toString();
+  }
+
+  QuerySpec<T> copyWith({
+    List<Predicate>? where,
+    List<OrderBy>? orderBy,
+    int? limit,
+    int? offset,
+    bool? forUpdate,
+    bool? skipLocked,
+    bool? withDeleted,
+    String? alias,
+    List<JoinSpec>? joins,
+    bool? distinct,
+  }) {
+    return QuerySpec<T>(
+      session: session,
+      meta: meta,
+      where: where ?? this.where,
+      orderBy: orderBy ?? this.orderBy,
+      limit: limit ?? this.limit,
+      offset: offset ?? this.offset,
+      forUpdate: forUpdate ?? this.forUpdate,
+      skipLocked: skipLocked ?? this.skipLocked,
+      withDeleted: withDeleted ?? this.withDeleted,
+      alias: alias ?? this.alias,
+      joins: joins ?? this.joins,
+      distinct: distinct ?? this.distinct,
+    );
+  }
+}

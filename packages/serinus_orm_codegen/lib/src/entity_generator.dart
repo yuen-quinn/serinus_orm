@@ -287,16 +287,6 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     buffer.writeln('  $queryName distinct() => $queryName(_query.distinct());');
     buffer.writeln();
     buffer.writeln(
-      '  $queryName wherePredicate(Predicate predicate) =>\n'
-      '      $queryName(_query.where(predicate));',
-    );
-    buffer.writeln();
-    buffer.writeln(
-      '  $queryName orderByClause(OrderBy order) =>\n'
-      '      $queryName(_query.orderBy(order));',
-    );
-    buffer.writeln();
-    buffer.writeln(
       '  F joinFields<R, F>(RelationRef<$className, R, F> relation, '
       '{String? alias}) =>\n'
       '      _query.fields(relation, alias: alias);',

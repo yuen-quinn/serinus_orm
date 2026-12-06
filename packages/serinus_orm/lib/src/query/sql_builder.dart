@@ -6,6 +6,7 @@ import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 import 'column_ref.dart';
 
+/// Accumulates bound parameters while rendering a statement.
 final class SqlBuilder {
   SqlBuilder({
     this.inlineLiterals = false,
@@ -30,23 +31,20 @@ final class SqlBuilder {
   /// carry their own qualifier, so a self-join stays unambiguous.
   final String? defaultQualifier;
 
+  String quoteTable(String table, {String? schema}) =>
+      dialect.quoteTable(table, schema: schema);
+
   /// Quotes [column], using [qualifier] or [defaultQualifier].
   String column(ColumnMeta column, {String? qualifier}) {
     final resolved = qualifier ?? defaultQualifier;
     return dialect.quoteColumn(column.name, qualifier: resolved);
   }
 
-  /// Binds a value compared against [column].
-  ///
-  /// Values are encoded through the dialect codec when they came from a raw
-  /// [ColumnMeta]. Typed [Field] values are already encoded by `Field._encode`,
-  /// so an identical value is passed through untouched. Accepting an already
-  /// encoded value keeps `Field.eq` from being encoded twice.
+  /// Binds [value], encoding it for [column] when the column type needs it.
   String bindColumn(Object? value, {required ColumnRef column}) {
     final meta = column.meta;
     if (meta == null || value == null) return bind(value);
-    final encoded = ValueCodecs.forDialect(dialect.name).encode(meta, value);
-    return bind(encoded);
+    return bind(ValueCodecs.forDialect(dialect.name).encode(meta, value));
   }
 
   String bind(Object? value) {
@@ -63,8 +61,6 @@ final class SqlBuilder {
     parameters.add(parameter.text);
     return dialect.vectorParameter(dialect.placeholder(parameters.length));
   }
-
-  bool get isEmpty => parameters.isEmpty;
 
   static String _literal(Object? value) {
     if (value == null) return 'NULL';

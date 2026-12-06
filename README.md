@@ -34,6 +34,7 @@ Implemented:
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
 - `ColumnRef` for unified, alias-aware column rendering
 - `ValueCodecs` value encoding/decoding registry (`encodeColumnValue`, `decodeColumnValue`)
+- shared `QuerySpec` state and a single `SelectCompiler` for every `SELECT`
 - `toSql()` / `toQueryPlan()` for inspecting compiled SQL
 - optional SQL logging with elapsed time (`logQueries`, `queryLogger`)
 - projections, aggregates, GROUP BY / HAVING, window functions
@@ -138,8 +139,8 @@ final users = await Users
     .toList();
 ```
 
-A `hasMany` join repeats the parent row. Add `distinct()` when the result is a
-list of parents.
+Following a `hasMany` join repeats the parent row. Add `distinct()` when the
+result is a list of parents.
 
 Project base and joined columns with `selectJoin`:
 
@@ -174,7 +175,8 @@ final rows = await query
 ```
 
 `JoinType` provides `inner`, `left`, `right`, `full` and `cross`. `count()` uses
-`COUNT(DISTINCT base.id)` when joins are present. Joins are not allowed on
+`COUNT(DISTINCT base.id)` only when a join could repeat base rows, so a
+`belongsTo` join still compiles to `COUNT(*)`. Joins are not allowed on
 `update()` or `delete()`.
 
 ## Projections and aggregates

@@ -178,11 +178,11 @@ final class OrderBy {
   final bool descending;
   final bool nullsLast;
 
-  String compile([SqlBuilder? builder]) {
-    final sqlBuilder = builder ?? SqlBuilder();
+  /// Compiles this order term, for example `"created_at" DESC`.
+  String compile(SqlBuilder builder) {
     final target = expression != null
-        ? expression!.compile(sqlBuilder)
-        : column!.sql(sqlBuilder);
+        ? expression!.compile(builder)
+        : column!.sql(builder);
     final direction = descending ? 'DESC' : 'ASC';
     final nulls = nullsLast ? ' NULLS LAST' : '';
     return '$target $direction$nulls';

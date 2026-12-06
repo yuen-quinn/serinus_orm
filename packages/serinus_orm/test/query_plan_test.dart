@@ -68,6 +68,29 @@ void main() {
     });
   });
 
+  test('projected toSql does not execute and respects distinct', () {
+    final sql = testUsers
+        .query()
+        .distinct()
+        .where(userFields.email.eq('a@b.c'))
+        .project(userFields, (u) => [u.email.named('email')])
+        .toSql();
+
+    expect(
+      sql,
+      'SELECT DISTINCT "email" AS "email" FROM "users" '
+      'WHERE "email" = \$1 AND "deleted_at" IS NULL',
+    );
+    expect(session.calls, isEmpty);
+  });
+
+  test('update rejects a base alias', () {
+    expect(
+      () => testUsers.query().alias('u').update([userFields.email.set('x')]),
+      throwsA(isA<UnsupportedError>()),
+    );
+  });
+
   test('metadata caches derived columns', () {
     expect(testUserMeta.primaryKey.name, 'id');
     expect(testUserMeta.primaryKeys, hasLength(1));

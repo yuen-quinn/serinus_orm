@@ -44,9 +44,11 @@ final class JsonPath {
   /// Projects this path as text under [alias].
   Selection named(String alias) => _JsonSelection(this, alias);
 
-  String expressionSql({required bool text, SqlBuilder? builder}) {
-    final sqlBuilder = builder ?? SqlBuilder();
-    var sql = column.sql(sqlBuilder);
+  /// Compiles this path to `"column"->'a'->>'b'`.
+  ///
+  /// [text] selects the final `->>` operator that returns text.
+  String expressionSql({required bool text, required SqlBuilder builder}) {
+    var sql = column.sql(builder);
     for (var i = 0; i < segments.length; i++) {
       final isLast = i == segments.length - 1;
       final operator = isLast && text ? '->>' : '->';

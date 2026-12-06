@@ -174,11 +174,6 @@ final class UserQuery {
 
   UserQuery distinct() => UserQuery(_query.distinct());
 
-  UserQuery wherePredicate(Predicate predicate) =>
-      UserQuery(_query.where(predicate));
-
-  UserQuery orderByClause(OrderBy order) => UserQuery(_query.orderBy(order));
-
   F joinFields<R, F>(RelationRef<User, R, F> relation, {String? alias}) =>
       _query.fields(relation, alias: alias);
 
@@ -490,11 +485,6 @@ final class PostQuery {
   PostQuery alias(String alias) => PostQuery(_query.alias(alias));
 
   PostQuery distinct() => PostQuery(_query.distinct());
-
-  PostQuery wherePredicate(Predicate predicate) =>
-      PostQuery(_query.where(predicate));
-
-  PostQuery orderByClause(OrderBy order) => PostQuery(_query.orderBy(order));
 
   F joinFields<R, F>(RelationRef<Post, R, F> relation, {String? alias}) =>
       _query.fields(relation, alias: alias);

@@ -105,8 +105,8 @@ final class SelectionOrder {
   final bool descending;
   final bool nullsLast;
 
-  String compile([SqlBuilder? builder]) {
-    final dialect = (builder ?? SqlBuilder()).dialect;
+  String compile(SqlBuilder builder) {
+    final dialect = builder.dialect;
     final direction = descending ? 'DESC' : 'ASC';
     final nulls = nullsLast ? ' NULLS LAST' : '';
     return '${dialect.quoteIdentifier(selection.alias)} $direction$nulls';

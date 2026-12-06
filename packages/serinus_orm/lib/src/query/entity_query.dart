@@ -1,5 +1,3 @@
-import '../dialect/dialect_registry.dart';
-import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
@@ -8,7 +6,9 @@ import 'field.dart';
 import 'page.dart';
 import 'predicate.dart';
 import 'query_plan.dart';
+import 'query_spec.dart';
 import 'relation.dart';
+import 'select_compiler.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
 
@@ -62,63 +62,58 @@ final class EntityQuery<T> {
     String? alias,
     List<JoinSpec> joins = const [],
     bool distinct = false,
-  }) : _where = where,
-       _orderBy = orderBy,
-       _limit = limit,
-       _offset = offset,
-       _forUpdate = forUpdate,
-       _skipLocked = skipLocked,
-       _withDeleted = withDeleted,
-       _includes = includes,
-       _alias = alias,
-       _joins = joins,
-       _distinct = distinct;
+  }) : _spec = QuerySpec<T>(
+         session: session,
+         meta: meta,
+         where: where,
+         orderBy: orderBy,
+         limit: limit,
+         offset: offset,
+         forUpdate: forUpdate,
+         skipLocked: skipLocked,
+         withDeleted: withDeleted,
+         alias: alias,
+         joins: joins,
+         distinct: distinct,
+       ),
+       _includes = includes;
 
   final OrmSession session;
+
+  /// Entity metadata used to render table names and map rows.
   final EntityMeta<T> meta;
 
-  final List<Predicate> _where;
-  final List<OrderBy> _orderBy;
-  final int? _limit;
-  final int? _offset;
-  final bool _forUpdate;
-  final bool _skipLocked;
-  final bool _withDeleted;
+  final QuerySpec<T> _spec;
   final List<RelationRef<T, dynamic, dynamic>> _includes;
 
-  /// Optional alias for the base table.
-  final String? _alias;
-  final List<JoinSpec> _joins;
-  final bool _distinct;
-
   EntityQuery<T> where(Predicate predicate) =>
-      _copyWith(where: [..._where, predicate]);
+      _withSpec(_spec.copyWith(where: [..._spec.where, predicate]));
 
   EntityQuery<T> orderBy(OrderBy order) =>
-      _copyWith(orderBy: [..._orderBy, order]);
+      _withSpec(_spec.copyWith(orderBy: [..._spec.orderBy, order]));
 
-  EntityQuery<T> limit(int count) => _copyWith(limit: count);
+  EntityQuery<T> limit(int count) => _withSpec(_spec.copyWith(limit: count));
 
-  EntityQuery<T> offset(int count) => _copyWith(offset: count);
+  EntityQuery<T> offset(int count) => _withSpec(_spec.copyWith(offset: count));
 
   EntityQuery<T> forUpdate({bool skipLocked = false}) =>
-      _copyWith(forUpdate: true, skipLocked: skipLocked);
+      _withSpec(_spec.copyWith(forUpdate: true, skipLocked: skipLocked));
 
   /// Includes rows marked as soft-deleted.
-  EntityQuery<T> withDeleted() => _copyWith(withDeleted: true);
+  EntityQuery<T> withDeleted() => _withSpec(_spec.copyWith(withDeleted: true));
 
   /// Aliases the base table, for example `FROM "posts" AS "p"`.
   EntityQuery<T> alias(String alias) {
     if (alias.isEmpty) {
       throw ArgumentError.value(alias, 'alias', 'Must not be empty');
     }
-    return _copyWith(alias: alias);
+    return _withSpec(_spec.copyWith(alias: alias));
   }
 
   /// Selects distinct base rows.
   ///
   /// Useful when a `hasMany` join would otherwise repeat the parent row.
-  EntityQuery<T> distinct() => _copyWith(distinct: true);
+  EntityQuery<T> distinct() => _withSpec(_spec.copyWith(distinct: true));
 
   /// Adds an `INNER`, `LEFT`, `RIGHT`, `FULL` or `CROSS` join.
   ///
@@ -147,7 +142,7 @@ final class EntityQuery<T> {
     }
 
     final joinAlias = alias ?? OrmNaming.table(relation.target.table);
-    if (_joins.any((join) => join.alias == joinAlias)) {
+    if (_spec.joins.any((join) => join.alias == joinAlias)) {
       throw ArgumentError.value(
         joinAlias,
         'alias',
@@ -160,34 +155,31 @@ final class EntityQuery<T> {
     if (type != JoinType.cross) {
       conditions.addAll(_relationPredicates(relation, joinAlias));
       if (!withDeleted) {
-        for (final column in relation.target.columns) {
-          if (!column.softDelete) continue;
+        final softDelete = relation.target.softDeleteColumn;
+        if (softDelete != null) {
           conditions.add(
-            nullPredicate(column, isNull: true, qualifier: joinAlias),
+            nullPredicate(softDelete, isNull: true, qualifier: joinAlias),
           );
         }
       }
       if (on != null) conditions.add(on(qualified));
     }
 
-    final extraWhere = <Predicate>[
-      ..._where,
-      if (where != null) where(qualified),
-    ];
-
-    return _copyWith(
-      where: extraWhere,
-      joins: [
-        ..._joins,
-        JoinSpec(
-          relation: relation,
-          target: relation.target,
-          alias: joinAlias,
-          type: type,
-          on: conditions,
-          fields: qualified,
-        ),
-      ],
+    return _withSpec(
+      _spec.copyWith(
+        where: [..._spec.where, if (where != null) where(qualified)],
+        joins: [
+          ..._spec.joins,
+          JoinSpec(
+            relation: relation,
+            target: relation.target,
+            alias: joinAlias,
+            type: type,
+            on: conditions,
+            fields: qualified,
+          ),
+        ],
+      ),
     );
   }
 
@@ -211,7 +203,7 @@ final class EntityQuery<T> {
 
   JoinSpec _findJoin<R, F>(RelationRef<T, R, F> relation, String? alias) {
     final targetAlias = alias ?? OrmNaming.table(relation.target.table);
-    for (final join in _joins) {
+    for (final join in _spec.joins) {
       if (join.alias == targetAlias &&
           identical(join.target, relation.target)) {
         return join;
@@ -227,7 +219,6 @@ final class EntityQuery<T> {
     RelationRef<T, dynamic, dynamic> relation,
     String joinAlias,
   ) {
-    final baseAlias = _baseQualifier;
     late final ColumnMeta left;
     late final ColumnMeta right;
     if (relation.kind == RelationKind.belongsTo) {
@@ -241,7 +232,7 @@ final class EntityQuery<T> {
       columnEquals(
         left,
         right,
-        leftQualifier: baseAlias,
+        leftQualifier: _spec.baseQualifier,
         rightQualifier: joinAlias,
       ),
     ];
@@ -253,42 +244,33 @@ final class EntityQuery<T> {
   EntityQuery<T> include<R, F>(RelationRef<T, R, F> relation) =>
       _copyWith(includes: [..._includes, relation]);
 
+  EntityQuery<T> _withSpec(QuerySpec<T> spec) => _copyWith(spec: spec);
+
   EntityQuery<T> _copyWith({
-    List<Predicate>? where,
-    List<OrderBy>? orderBy,
-    int? limit,
-    int? offset,
-    bool? forUpdate,
-    bool? skipLocked,
-    bool? withDeleted,
+    QuerySpec<T>? spec,
     List<RelationRef<T, dynamic, dynamic>>? includes,
-    String? alias,
-    List<JoinSpec>? joins,
-    bool? distinct,
   }) {
+    final next = spec ?? _spec;
     return EntityQuery<T>(
       session,
       meta,
-      where: where ?? _where,
-      orderBy: orderBy ?? _orderBy,
-      limit: limit ?? _limit,
-      offset: offset ?? _offset,
-      forUpdate: forUpdate ?? _forUpdate,
-      skipLocked: skipLocked ?? _skipLocked,
-      withDeleted: withDeleted ?? _withDeleted,
+      where: next.where,
+      orderBy: next.orderBy,
+      limit: next.limit,
+      offset: next.offset,
+      forUpdate: next.forUpdate,
+      skipLocked: next.skipLocked,
+      withDeleted: next.withDeleted,
       includes: includes ?? _includes,
-      alias: alias ?? _alias,
-      joins: joins ?? _joins,
-      distinct: distinct ?? _distinct,
+      alias: next.alias,
+      joins: next.joins,
+      distinct: next.distinct,
     );
   }
 
   /// Compiles this query without executing it.
   QueryPlan toQueryPlan({int? limitOverride}) {
-    final builder = SqlBuilder(
-      dialect: _dialect,
-      defaultQualifier: _baseFieldQualifier,
-    );
+    final builder = _spec.createBuilder();
     return QueryPlan(
       _selectSql(builder, limitOverride: limitOverride),
       List.unmodifiable(builder.parameters),
@@ -365,24 +347,17 @@ final class EntityQuery<T> {
       throw ArgumentError.value(limit, 'limit', 'Must be >= 1');
     }
 
-    final predicates = <Predicate>[..._where];
+    final predicates = <Predicate>[..._spec.where];
     if (cursor != null) {
       predicates.add(ascending ? key.gt(cursor) : key.lt(cursor));
     }
 
-    final query = EntityQuery<T>(
-      session,
-      meta,
-      where: predicates,
-      orderBy: [ascending ? key.asc() : key.desc()],
-      limit: limit + 1,
-      forUpdate: _forUpdate,
-      skipLocked: _skipLocked,
-      withDeleted: _withDeleted,
-      includes: _includes,
-      alias: _alias,
-      joins: _joins,
-      distinct: _distinct,
+    final query = _withSpec(
+      _spec.copyWith(
+        where: predicates,
+        orderBy: [ascending ? key.asc() : key.desc()],
+        limit: limit + 1,
+      ),
     );
     final rows = await query.toList();
     final hasMore = rows.length > limit;
@@ -395,60 +370,43 @@ final class EntityQuery<T> {
   }
 
   Future<int> count() async {
-    final builder = SqlBuilder(
-      dialect: _dialect,
-      defaultQualifier: _baseFieldQualifier,
+    final builder = _spec.createBuilder();
+    final distinct = !_swappable;
+    final target =
+        'COUNT(${distinct ? 'DISTINCT ${_countKey(builder)}' : '*'}) '
+        'AS ${builder.dialect.quoteIdentifier('count')}';
+    final sql = SelectCompiler.compile(
+      builder,
+      target: target,
+      distinct: false,
+      fromWhere: _spec.fromWhere(builder),
     );
-    final dialect = builder.dialect;
-    final buffer = StringBuffer('SELECT ');
-    if (_swappable) {
-      // A join does not change the number of base rows when it is a
-      // primary-key lookup, so COUNT(*) is enough.
-      buffer.write('COUNT(*)');
-    } else {
-      buffer.write(
-        'COUNT(DISTINCT ${_baseQualifierSql(dialect)}'
-        '.${dialect.quoteIdentifier(meta.primaryKey.name)})',
-      );
-    }
-    buffer
-      ..write(' AS "count" FROM ')
-      ..write(_fromTable(dialect))
-      ..write(_joinClause(builder));
-    final where = _compileWhere(builder);
-    if (where != null) buffer.write(' WHERE $where');
-
-    final result = await session.execute(
-      buffer.toString(),
-      parameters: builder.parameters,
-    );
+    final result = await session.execute(sql, parameters: builder.parameters);
     return result.rows.first.getInt('count');
   }
 
-  Future<bool> exists() async {
-    final builder = SqlBuilder(
-      dialect: _dialect,
-      defaultQualifier: _baseFieldQualifier,
-    );
-    final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')
-      ..write(_fromTable(builder.dialect))
-      ..write(_joinClause(builder));
-    final where = _compileWhere(builder);
-    if (where != null) buffer.write(' WHERE $where');
-    buffer.write(builder.dialect.limitOffset(limit: 1));
+  String _countKey(SqlBuilder builder) =>
+      '${builder.dialect.quoteIdentifier(_spec.baseQualifier)}'
+      '.${builder.dialect.quoteIdentifier(meta.primaryKey.name)}';
 
-    final result = await session.execute(
-      buffer.toString(),
-      parameters: builder.parameters,
+  Future<bool> exists() async {
+    final builder = _spec.createBuilder();
+    final sql = SelectCompiler.compile(
+      builder,
+      target: '1 AS ${builder.dialect.quoteIdentifier('exists')}',
+      distinct: false,
+      fromWhere: _spec.fromWhere(builder),
+      limit: 1,
     );
+    final result = await session.execute(sql, parameters: builder.parameters);
     return result.rows.isNotEmpty;
   }
 
   /// True when joining cannot multiply rows: no join, or every join is an
   /// inner `belongsTo` / `hasOne` join on a unique target column.
   bool get _swappable {
-    if (_joins.isEmpty) return true;
-    for (final join in _joins) {
+    if (!_spec.hasJoins) return true;
+    for (final join in _spec.joins) {
       if (join.type != JoinType.inner) return false;
       final relation = join.relation;
       if (relation.kind == RelationKind.hasMany) return false;
@@ -472,19 +430,15 @@ final class EntityQuery<T> {
     if (assignments.isEmpty) {
       throw ArgumentError.value(assignments, 'assignments', 'Cannot be empty');
     }
-    if (_where.isEmpty) {
+    if (_spec.where.isEmpty) {
       throw OrmUnsafeMutationError(
         'Refusing to update every ${meta.type} row. Add a where(...) clause.',
       );
     }
 
-    final builder = SqlBuilder(
-      dialect: _dialect,
-      defaultQualifier: _baseFieldQualifier,
-    );
+    final builder = _spec.createBuilder();
     final sets = <String>[];
     final assigned = <String>{};
-    final dialect = builder.dialect;
 
     for (final assignment in assignments) {
       final name = assignment.column.name;
@@ -492,34 +446,37 @@ final class EntityQuery<T> {
       final expression = assignment.expression;
       if (expression != null) {
         sets.add(
-          '${dialect.quoteColumn(name)} = ${expression.compile(builder)}',
+          '${builder.column(assignment.column)} = '
+          '${expression.compile(builder)}',
         );
         continue;
       }
-      final value = ValueCodecs.forDialect(
-        session.dialect,
-      ).encode(meta.column(name), assignment.value);
-      sets.add('${dialect.quoteColumn(name)} = ${builder.bind(value)}');
+      final column = meta.column(name);
+      final value = builder.bindColumn(
+        assignment.value,
+        column: ColumnRef(name, meta: column),
+      );
+      sets.add('${builder.column(assignment.column)} = $value');
     }
 
-    for (final column in meta.columns) {
-      if (!column.updatedAt || assigned.contains(column.name)) continue;
+    final updatedAt = meta.updatedAtColumn;
+    if (updatedAt != null && !assigned.contains(updatedAt.name)) {
       sets.add(
-        '${dialect.quoteColumn(column.name)} = '
-        '${builder.bind(DateTime.now().toUtc())}',
+        '${builder.column(updatedAt)} = ${builder.bind(DateTime.now().toUtc())}',
       );
     }
 
     final versionColumn = meta.versionColumn;
     if (versionColumn != null && !assigned.contains(versionColumn.name)) {
       sets.add(
-        '${dialect.quoteColumn(versionColumn.name)} = '
-        '${dialect.quoteColumn(versionColumn.name)} + 1',
+        '${builder.column(versionColumn)} = ${builder.column(versionColumn)} + 1',
       );
     }
 
-    final where = _compileWhere(builder);
-    final sql = 'UPDATE ${_table()} SET ${sets.join(', ')} WHERE $where';
+    // Mutations reject aliases above, so the base table is never aliased.
+    final sql =
+        'UPDATE ${_spec.table()} SET ${sets.join(', ')} '
+        'WHERE ${_spec.compileWhere(builder)}';
     final result = await session.execute(sql, parameters: builder.parameters);
     return result.affectedRows;
   }
@@ -527,128 +484,43 @@ final class EntityQuery<T> {
   /// Deletes matching rows and returns the number of affected rows.
   Future<int> delete() async {
     _rejectMutationsWithJoins('delete');
-    if (_where.isEmpty) {
+    if (_spec.where.isEmpty) {
       throw OrmUnsafeMutationError(
         'Refusing to delete every ${meta.type} row. Add a where(...) clause.',
       );
     }
 
-    final builder = SqlBuilder(
-      dialect: _dialect,
-      defaultQualifier: _baseFieldQualifier,
-    );
-    final where = _compileWhere(builder);
-    final sql = 'DELETE FROM ${_table()} WHERE $where';
+    final builder = _spec.createBuilder();
+    final sql =
+        'DELETE FROM ${_spec.table()} WHERE ${_spec.compileWhere(builder)}';
     final result = await session.execute(sql, parameters: builder.parameters);
     return result.affectedRows;
   }
 
   String _selectSql(SqlBuilder builder, {int? limitOverride}) {
-    if (_forUpdate && _joins.isNotEmpty) {
+    if (_spec.forUpdate && _spec.hasJoins) {
       throw UnsupportedError('FOR UPDATE cannot be combined with joins');
     }
 
-    final dialect = builder.dialect;
-    final buffer = StringBuffer('SELECT ');
-    if (_distinct) buffer.write('DISTINCT ');
-    if (_joins.isEmpty && _alias == null) {
-      buffer.write('*');
-    } else {
-      buffer.write(_baseStar(dialect));
-    }
-    buffer
-      ..write(' FROM ')
-      ..write(_fromTable(dialect))
-      ..write(_joinClause(builder));
-    final where = _compileWhere(builder);
-    if (where != null) buffer.write(' WHERE $where');
-
-    if (_orderBy.isNotEmpty) {
-      buffer.write(
-        ' ORDER BY ${_orderBy.map((order) => order.compile(builder)).join(', ')}',
-      );
-    }
-
-    final limit = limitOverride ?? _limit;
-    buffer.write(dialect.limitOffset(limit: limit, offset: _offset));
-
-    if (_forUpdate) {
-      buffer.write(dialect.forUpdate(skipLocked: _skipLocked));
-    }
-
-    return buffer.toString();
-  }
-
-  String? _compileWhere(SqlBuilder builder) {
-    final predicates = <Predicate>[..._where];
-    if (!_withDeleted) {
-      final softDelete = meta.softDeleteColumn;
-      if (softDelete != null) {
-        predicates.add(nullPredicate(softDelete, isNull: true));
-      }
-    }
-
-    if (predicates.isEmpty) return null;
-    return predicates
-        .map((predicate) => predicate.compile(builder))
-        .join(' AND ');
-  }
-
-  String get _baseQualifier => _alias ?? OrmNaming.table(meta.table);
-
-  SqlDialect get _dialect => dialectFor(session.dialect);
-
-  String _baseQualifierSql([SqlDialect? dialect]) =>
-      (dialect ?? _dialect).quoteIdentifier(_baseQualifier);
-
-  String _baseStar([SqlDialect? dialect]) => '${_baseQualifierSql(dialect)}.*';
-
-  /// The qualifier applied to unqualified base fields.
-  ///
-  /// Plain queries leave columns bare. Joined or aliased queries qualify them
-  /// so the base table stays unambiguous.
-  String? get _baseFieldQualifier {
-    if (_joins.isEmpty && _alias == null) return null;
-    return _baseQualifier;
-  }
-
-  String _joinClause(SqlBuilder builder) {
-    final buffer = StringBuffer();
-    for (final join in _joins) {
-      buffer
-        ..write(' ${join.type.sql} ')
-        ..write(
-          builder.dialect.quoteTable(
-            join.target.table,
-            schema: join.target.schema,
-          ),
-        )
-        ..write(' AS ')
-        ..write(builder.dialect.quoteIdentifier(join.alias));
-      if (join.type == JoinType.cross) continue;
-      final on = join.on
-          .map((predicate) => predicate.compile(builder))
-          .join(' AND ');
-      buffer.write(' ON $on');
-    }
-    return buffer.toString();
+    return SelectCompiler.compile(
+      builder,
+      target: _spec.qualifiesBase ? _spec.baseStar(builder) : '*',
+      distinct: _spec.distinct,
+      fromWhere: _spec.fromWhere(builder),
+      orderBy: [for (final order in _spec.orderBy) order.compile(builder)],
+      limit: limitOverride ?? _spec.limit,
+      offset: _spec.offset,
+      forUpdate: _spec.forUpdate,
+      skipLocked: _spec.skipLocked,
+    );
   }
 
   void _rejectMutationsWithJoins(String operation) {
-    if (_joins.isEmpty && _alias == null) return;
+    if (!_spec.hasJoins && _spec.alias == null) return;
     throw UnsupportedError(
       '$operation() cannot be combined with joins or a base table alias. '
       'Filter the base rows first and run the mutation on a plain query.',
     );
-  }
-
-  String _table() => _dialect.quoteTable(meta.table, schema: meta.schema);
-
-  String _fromTable([SqlDialect? dialect]) {
-    final target = dialect ?? _dialect;
-    final table = target.quoteTable(meta.table, schema: meta.schema);
-    if (_alias == null) return table;
-    return '$table AS ${target.quoteIdentifier(_alias)}';
   }
 }
 
@@ -678,6 +550,8 @@ final class ProjectedQuery<T, F> {
   final int? _limit;
   final int? _offset;
 
+  QuerySpec<T> get _spec => _source._spec;
+
   ProjectedQuery<T, F> groupBy(List<Field<Object?>> Function(F fields) group) {
     return _copyWith(
       groupBy: [..._groupBy, ...group(fields).map((field) => field.ref)],
@@ -698,10 +572,7 @@ final class ProjectedQuery<T, F> {
 
   /// Compiles this projected query without executing it.
   QueryPlan toQueryPlan({int? limitOverride}) {
-    final builder = SqlBuilder(
-      dialect: _source._dialect,
-      defaultQualifier: _source._baseFieldQualifier,
-    );
+    final builder = _spec.createBuilder();
     return QueryPlan(
       _sql(builder, limitOverride: limitOverride),
       List.unmodifiable(builder.parameters),
@@ -757,59 +628,35 @@ final class ProjectedQuery<T, F> {
         'At least one selection is required',
       );
     }
-    if (_source._forUpdate &&
-        (_source._joins.isNotEmpty ||
-            _groupBy.isNotEmpty ||
-            _selections.any((selection) => selection is AggregateSelection))) {
+    final addingAggregate =
+        _groupBy.isNotEmpty ||
+        _having.isNotEmpty ||
+        _selections.any((selection) => selection is AggregateSelection);
+    if (_spec.forUpdate && (_spec.hasJoins || addingAggregate)) {
       throw UnsupportedError(
         'FOR UPDATE cannot be combined with joins, aggregates or GROUP BY',
       );
     }
 
-    final dialect = builder.dialect;
-    final buffer = StringBuffer('SELECT ');
-    if (_source._distinct) buffer.write('DISTINCT ');
-    buffer
-      ..write(
-        _selections.map((selection) => selection.compile(builder)).join(', '),
-      )
-      ..write(' FROM ')
-      ..write(_source._fromTable(dialect))
-      ..write(_source._joinClause(builder));
-
-    final where = _source._compileWhere(builder);
-    if (where != null) buffer.write(' WHERE $where');
-
-    if (_groupBy.isNotEmpty) {
-      buffer.write(
-        ' GROUP BY '
-        '${_groupBy.map((ref) => ref.sql(builder)).join(', ')}',
-      );
-    }
-
-    if (_having.isNotEmpty) {
-      buffer.write(
-        ' HAVING ${_having.map((predicate) => predicate.compile(builder)).join(' AND ')}',
-      );
-    }
-
-    final orders = [
-      ..._source._orderBy.map((order) => order.compile(builder)),
-      ..._orderBy.map((order) => order.compile()),
-    ];
-    if (orders.isNotEmpty) {
-      buffer.write(' ORDER BY ${orders.join(', ')}');
-    }
-
-    final limit = limitOverride ?? _limit ?? _source._limit;
-    buffer.write(
-      dialect.limitOffset(limit: limit, offset: _offset ?? _source._offset),
+    return SelectCompiler.compile(
+      builder,
+      target: SelectCompiler.selections(builder, _selections),
+      distinct: _spec.distinct,
+      fromWhere: _spec.fromWhere(builder),
+      groupBy: _groupBy.isEmpty
+          ? null
+          : SelectCompiler.columns(builder, _groupBy),
+      having: _having.isEmpty
+          ? null
+          : SelectCompiler.predicates(builder, _having),
+      orderBy: [
+        for (final order in _spec.orderBy) order.compile(builder),
+        for (final order in _orderBy) order.compile(builder),
+      ],
+      limit: limitOverride ?? _limit ?? _spec.limit,
+      offset: _offset ?? _spec.offset,
+      forUpdate: _spec.forUpdate,
+      skipLocked: _spec.skipLocked,
     );
-
-    if (_source._forUpdate) {
-      buffer.write(dialect.forUpdate(skipLocked: _source._skipLocked));
-    }
-
-    return buffer.toString();
   }
 }
