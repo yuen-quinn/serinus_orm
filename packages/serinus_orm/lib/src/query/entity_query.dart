@@ -2,6 +2,7 @@ import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
 import 'column_ref.dart';
+import 'expression.dart';
 import 'field.dart';
 import 'page.dart';
 import 'predicate.dart';
@@ -965,11 +966,15 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
     List<ColumnRef> groupBy = const [],
     List<Predicate> having = const [],
     List<SelectionOrder> orderBy = const [],
+    List<OrderBy> orderByFields = const [],
+    List<String Function(SqlBuilder)> groupByExpressions = const [],
     int? limit,
     int? offset,
   }) : _groupBy = groupBy,
+       _groupByExpressions = groupByExpressions,
        _having = having,
        _orderBy = orderBy,
+       _orderByFields = orderByFields,
        _limit = limit,
        _offset = offset;
 
@@ -979,6 +984,10 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
   final List<ColumnRef> _groupBy;
   final List<Predicate> _having;
   final List<SelectionOrder> _orderBy;
+  final List<OrderBy> _orderByFields;
+
+  /// Grouping expressions rendered with the statement's builder.
+  final List<String Function(SqlBuilder)> _groupByExpressions;
   final int? _limit;
   final int? _offset;
 
@@ -990,12 +999,29 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
     );
   }
 
+  /// Groups by expressions such as `f.createdAt.cast(ColumnType.date)`.
+  ProjectedQuery<T, F> groupByExpressions(
+    List<Expression<Object?>> Function(F fields) group,
+  ) {
+    return _copyWith(
+      groupByExpressions: [
+        ..._groupByExpressions,
+        ...group(fields).map((expression) => expression.compile),
+      ],
+    );
+  }
+
   ProjectedQuery<T, F> having(Predicate Function(F fields) predicate) {
     return _copyWith(having: [..._having, predicate(fields)]);
   }
 
   ProjectedQuery<T, F> orderBy(SelectionOrder Function(F fields) order) {
     return _copyWith(orderBy: [..._orderBy, order(fields)]);
+  }
+
+  /// Orders by columns or expressions, for example `f.createdAt.asc()`.
+  ProjectedQuery<T, F> orderByField(OrderBy order) {
+    return _copyWith(orderByFields: [..._orderByFields, order]);
   }
 
   ProjectedQuery<T, F> limit(int count) => _copyWith(limit: count);
@@ -1065,6 +1091,8 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
     List<ColumnRef>? groupBy,
     List<Predicate>? having,
     List<SelectionOrder>? orderBy,
+    List<OrderBy>? orderByFields,
+    List<String Function(SqlBuilder)>? groupByExpressions,
     int? limit,
     int? offset,
   }) {
@@ -1075,6 +1103,9 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
       groupBy: groupBy ?? _groupBy,
       having: having ?? _having,
       orderBy: orderBy ?? _orderBy,
+      orderByFields: orderByFields ?? _orderByFields,
+      groupByExpressions:
+          groupByExpressions ?? _groupByExpressions,
       limit: limit ?? _limit,
       offset: offset ?? _offset,
     );
@@ -1103,15 +1134,19 @@ final class ProjectedQuery<T, F> implements SubquerySource, CteSource {
       target: SelectCompiler.selections(builder, _selections),
       distinct: _spec.distinct,
       fromWhere: _spec.fromWhere(builder),
-      groupBy: _groupBy.isEmpty
+      groupBy: _groupBy.isEmpty && _groupByExpressions.isEmpty
           ? null
-          : SelectCompiler.columns(builder, _groupBy),
+          : [
+              SelectCompiler.columns(builder, _groupBy),
+              for (final expression in _groupByExpressions) expression(builder),
+            ].where((part) => part.isNotEmpty).join(', '),
       having: _having.isEmpty
           ? null
           : SelectCompiler.predicates(builder, _having),
       orderBy: [
         for (final order in _spec.orderBy) order.compile(builder),
         for (final order in _orderBy) order.compile(builder),
+        for (final order in _orderByFields) order.compile(builder),
       ],
       limit: limitOverride ?? _limit ?? _spec.limit,
       offset: _offset ?? _spec.offset,

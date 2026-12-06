@@ -43,6 +43,9 @@ final class Field<T> {
   /// Typed expression form of this column.
   Expression<T> get expr => ColumnExpression<T>(ref);
 
+  /// Casts this column, for example `createdAt.cast(ColumnType.date)`.
+  Expression<T> cast(ColumnType type) => expr.cast(type);
+
   Predicate eq(T value) => compareRef(ref, CompareOperator.eq, _encode(value));
 
   Predicate neq(T value) =>

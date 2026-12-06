@@ -358,6 +358,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
       '      _query.select<$fieldsClass>(selections);',
     );
     buffer.writeln();
+    buffer.writeln();
     buffer.writeln(
       '  $queryName forUpdate({bool skipLocked = false}) =>\n'
       '      $queryName(_query.forUpdate(skipLocked: skipLocked));',
