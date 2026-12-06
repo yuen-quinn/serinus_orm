@@ -1,4 +1,5 @@
 import '../metadata/metadata.dart';
+import 'column_ref.dart';
 import 'predicate.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -58,16 +59,12 @@ abstract class Expression<T> {
 
 /// A column reference.
 final class ColumnExpression<T> extends Expression<T> {
-  const ColumnExpression(this.column, {this.qualifier});
+  const ColumnExpression(this.ref);
 
-  final ColumnMeta column;
-
-  /// Optional table alias or name used to qualify the column.
-  final String? qualifier;
+  final ColumnRef ref;
 
   @override
-  String compile(SqlBuilder builder) =>
-      builder.column(column, qualifier: qualifier);
+  String compile(SqlBuilder builder) => ref.sql(builder);
 }
 
 /// A bound literal value.
@@ -136,31 +133,30 @@ final class BinaryExpression<T> extends Expression<T> {
 /// to filter by distance and [ExpressionOrdering] to order by it.
 final class VectorDistanceExpression extends Expression<double> {
   const VectorDistanceExpression(
-    this.column,
+    this.ref,
     this.metric,
     this.query, {
-    this.qualifier,
+    this.dimensions,
   });
 
-  final ColumnMeta column;
+  final ColumnRef ref;
   final VectorMetric metric;
   final List<double> query;
 
-  /// Optional table alias or name used to qualify the column.
-  final String? qualifier;
+  /// Expected vector length, when declared as `vector(n)`.
+  final int? dimensions;
 
   @override
   String compile(SqlBuilder builder) {
-    final dimensions = column.vectorDimensions;
-    if (dimensions != null && query.length != dimensions) {
+    final expected = dimensions;
+    if (expected != null && query.length != expected) {
       throw ArgumentError.value(
         query.length,
-        column.property,
-        'Expected $dimensions dimensions',
+        ref.column,
+        'Expected $expected dimensions',
       );
     }
-    final target = builder.column(column, qualifier: qualifier);
-    return '($target ${metric.sql} ${builder.bindVector(query)})';
+    return '(${ref.sql(builder)} ${metric.sql} ${builder.bindVector(query)})';
   }
 }
 

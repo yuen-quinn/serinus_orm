@@ -3,6 +3,7 @@ import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 import '../runtime/errors.dart';
 import '../runtime/orm_session.dart';
+import 'column_ref.dart';
 import 'field.dart';
 import 'page.dart';
 import 'predicate.dart';
@@ -284,7 +285,10 @@ final class EntityQuery<T> {
 
   /// Compiles this query without executing it.
   QueryPlan toQueryPlan({int? limitOverride}) {
-    final builder = SqlBuilder(dialect: _dialect);
+    final builder = SqlBuilder(
+      dialect: _dialect,
+      defaultQualifier: _baseFieldQualifier,
+    );
     return QueryPlan(
       _selectSql(builder, limitOverride: limitOverride),
       List.unmodifiable(builder.parameters),
@@ -391,8 +395,10 @@ final class EntityQuery<T> {
   }
 
   Future<int> count() async {
-    final builder = SqlBuilder(dialect: _dialect);
-    _configureBuilder(builder);
+    final builder = SqlBuilder(
+      dialect: _dialect,
+      defaultQualifier: _baseFieldQualifier,
+    );
     final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
     if (_swappable) {
@@ -420,8 +426,10 @@ final class EntityQuery<T> {
   }
 
   Future<bool> exists() async {
-    final builder = SqlBuilder(dialect: _dialect);
-    _configureBuilder(builder);
+    final builder = SqlBuilder(
+      dialect: _dialect,
+      defaultQualifier: _baseFieldQualifier,
+    );
     final buffer = StringBuffer('SELECT 1 AS "exists" FROM ')
       ..write(_fromTable(builder.dialect))
       ..write(_joinClause(builder));
@@ -470,7 +478,10 @@ final class EntityQuery<T> {
       );
     }
 
-    final builder = SqlBuilder(dialect: _dialect);
+    final builder = SqlBuilder(
+      dialect: _dialect,
+      defaultQualifier: _baseFieldQualifier,
+    );
     final sets = <String>[];
     final assigned = <String>{};
     final dialect = builder.dialect;
@@ -520,7 +531,10 @@ final class EntityQuery<T> {
       );
     }
 
-    final builder = SqlBuilder(dialect: _dialect);
+    final builder = SqlBuilder(
+      dialect: _dialect,
+      defaultQualifier: _baseFieldQualifier,
+    );
     final where = _compileWhere(builder);
     final sql = 'DELETE FROM ${_table()} WHERE $where';
     final result = await session.execute(sql, parameters: builder.parameters);
@@ -532,7 +546,6 @@ final class EntityQuery<T> {
       throw UnsupportedError('FOR UPDATE cannot be combined with joins');
     }
 
-    _configureBuilder(builder);
     final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
     if (_distinct) buffer.write('DISTINCT ');
@@ -588,12 +601,13 @@ final class EntityQuery<T> {
 
   String _baseStar([SqlDialect? dialect]) => '${_baseQualifierSql(dialect)}.*';
 
-  void _configureBuilder(SqlBuilder builder) {
-    if (_joins.isEmpty && _alias == null) return;
-    builder.setEntityQualifier(meta, _baseQualifier);
-    for (final join in _joins) {
-      builder.setEntityQualifier(join.target, join.alias, overwrite: false);
-    }
+  /// The qualifier applied to unqualified base fields.
+  ///
+  /// Plain queries leave columns bare. Joined or aliased queries qualify them
+  /// so the base table stays unambiguous.
+  String? get _baseFieldQualifier {
+    if (_joins.isEmpty && _alias == null) return null;
+    return _baseQualifier;
   }
 
   String _joinClause(SqlBuilder builder) {
@@ -642,7 +656,7 @@ final class ProjectedQuery<T, F> {
     this._source,
     this.fields,
     this._selections, {
-    List<Field<Object?>> groupBy = const [],
+    List<ColumnRef> groupBy = const [],
     List<Predicate> having = const [],
     List<SelectionOrder> orderBy = const [],
     int? limit,
@@ -656,14 +670,16 @@ final class ProjectedQuery<T, F> {
   final EntityQuery<T> _source;
   final F fields;
   final List<Selection> _selections;
-  final List<Field<Object?>> _groupBy;
+  final List<ColumnRef> _groupBy;
   final List<Predicate> _having;
   final List<SelectionOrder> _orderBy;
   final int? _limit;
   final int? _offset;
 
   ProjectedQuery<T, F> groupBy(List<Field<Object?>> Function(F fields) group) {
-    return _copyWith(groupBy: [..._groupBy, ...group(fields)]);
+    return _copyWith(
+      groupBy: [..._groupBy, ...group(fields).map((field) => field.ref)],
+    );
   }
 
   ProjectedQuery<T, F> having(Predicate Function(F fields) predicate) {
@@ -680,7 +696,10 @@ final class ProjectedQuery<T, F> {
 
   /// Compiles this projected query without executing it.
   QueryPlan toQueryPlan({int? limitOverride}) {
-    final builder = SqlBuilder(dialect: _source._dialect);
+    final builder = SqlBuilder(
+      dialect: _source._dialect,
+      defaultQualifier: _source._baseFieldQualifier,
+    );
     return QueryPlan(
       _sql(builder, limitOverride: limitOverride),
       List.unmodifiable(builder.parameters),
@@ -710,7 +729,7 @@ final class ProjectedQuery<T, F> {
   }
 
   ProjectedQuery<T, F> _copyWith({
-    List<Field<Object?>>? groupBy,
+    List<ColumnRef>? groupBy,
     List<Predicate>? having,
     List<SelectionOrder>? orderBy,
     int? limit,
@@ -745,7 +764,6 @@ final class ProjectedQuery<T, F> {
       );
     }
 
-    _source._configureBuilder(builder);
     final dialect = builder.dialect;
     final buffer = StringBuffer('SELECT ');
     if (_source._distinct) buffer.write('DISTINCT ');
@@ -763,7 +781,7 @@ final class ProjectedQuery<T, F> {
     if (_groupBy.isNotEmpty) {
       buffer.write(
         ' GROUP BY '
-        '${_groupBy.map((field) => builder.column(field.column, qualifier: field.qualifier)).join(', ')}',
+        '${_groupBy.map((ref) => ref.sql(builder)).join(', ')}',
       );
     }
 

@@ -6,8 +6,11 @@ import '../dialect/sql_dialect.dart';
 import '../metadata/metadata.dart';
 
 final class SqlBuilder {
-  SqlBuilder({this.inlineLiterals = false, SqlDialect? dialect})
-    : dialect = dialect ?? PostgresDialect.instance;
+  SqlBuilder({
+    this.inlineLiterals = false,
+    SqlDialect? dialect,
+    this.defaultQualifier,
+  }) : dialect = dialect ?? PostgresDialect.instance;
 
   /// When true, values are rendered as escaped literals instead of `$n`
   /// placeholders. PostgreSQL utility statements (DDL) do not accept bind
@@ -19,33 +22,16 @@ final class SqlBuilder {
 
   final List<Object?> parameters = [];
 
-  /// Default table qualifier for each entity column.
+  /// Default qualifier applied to columns that have none of their own.
   ///
-  /// Joined queries register the base and joined entities here so columns that
-  /// were created without an explicit [Field.qualifier] still compile to
-  /// `"table"."column"`.
-  final Map<ColumnMeta, String> _columnQualifiers = {};
+  /// Joined queries set this to the base table alias so fields created without
+  /// an explicit qualifier still compile to `"table"."column"`. Joined fields
+  /// carry their own qualifier, so a self-join stays unambiguous.
+  final String? defaultQualifier;
 
-  /// Registers [qualifier] for every column of [meta].
-  ///
-  /// When [overwrite] is false an existing mapping is kept. This lets a
-  /// self-join keep the base table as the default while joined fields use an
-  /// explicit qualifier.
-  void setEntityQualifier(
-    EntityMeta<dynamic> meta,
-    String qualifier, {
-    bool overwrite = true,
-  }) {
-    for (final column in meta.columns) {
-      if (!overwrite && _columnQualifiers.containsKey(column)) continue;
-      _columnQualifiers[column] = qualifier;
-    }
-  }
-
-  /// Quotes [column], using [qualifier], the registered table qualifier, or no
-  /// qualifier at all.
+  /// Quotes [column], using [qualifier] or [defaultQualifier].
   String column(ColumnMeta column, {String? qualifier}) {
-    final resolved = qualifier ?? _columnQualifiers[column];
+    final resolved = qualifier ?? defaultQualifier;
     return dialect.quoteColumn(column.name, qualifier: resolved);
   }
 

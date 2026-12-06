@@ -1,4 +1,5 @@
 export 'entity_query.dart';
+export 'column_ref.dart';
 export 'entity_repository.dart';
 export 'expression.dart';
 export 'field.dart';

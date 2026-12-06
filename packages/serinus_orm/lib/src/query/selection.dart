@@ -1,4 +1,4 @@
-import '../metadata/metadata.dart';
+import 'column_ref.dart';
 import 'predicate.dart';
 import 'sql_builder.dart';
 
@@ -11,7 +11,7 @@ abstract class Selection {
   String expressionSql(SqlBuilder builder);
 
   String compile(SqlBuilder builder) =>
-      '${expressionSql(builder)} AS ${quoteIdentifier(alias)}';
+      '${expressionSql(builder)} AS ${builder.dialect.quoteIdentifier(alias)}';
 
   /// Orders the result by this selection's output alias.
   SelectionOrder asc({bool nullsLast = false}) =>
@@ -24,19 +24,15 @@ abstract class Selection {
 
 /// A plain column selection.
 final class ColumnSelection extends Selection {
-  const ColumnSelection(this.column, this.alias, {this.qualifier});
+  const ColumnSelection(this.column, this.alias);
 
-  final ColumnMeta column;
+  final ColumnRef column;
 
   @override
   final String alias;
 
-  /// Optional table alias or name used to qualify the column.
-  final String? qualifier;
-
   @override
-  String expressionSql(SqlBuilder builder) =>
-      builder.column(column, qualifier: qualifier);
+  String expressionSql(SqlBuilder builder) => column.sql(builder);
 }
 
 enum AggregateFunction { count, sum, avg, min, max }
@@ -48,22 +44,18 @@ final class AggregateSelection extends Selection {
     this.function, {
     required this.alias,
     this.distinct = false,
-    this.qualifier,
   });
 
-  final ColumnMeta column;
+  final ColumnRef column;
   final AggregateFunction function;
   final bool distinct;
-
-  /// Optional table alias or name used to qualify the column.
-  final String? qualifier;
 
   @override
   final String alias;
 
   @override
   String expressionSql(SqlBuilder builder) {
-    final target = builder.column(column, qualifier: qualifier);
+    final target = column.sql(builder);
     final arguments = '${distinct ? 'DISTINCT ' : ''}$target';
     return '${function.name.toUpperCase()}($arguments)';
   }
@@ -113,9 +105,10 @@ final class SelectionOrder {
   final bool descending;
   final bool nullsLast;
 
-  String compile() {
+  String compile([SqlBuilder? builder]) {
+    final dialect = (builder ?? SqlBuilder()).dialect;
     final direction = descending ? 'DESC' : 'ASC';
     final nulls = nullsLast ? ' NULLS LAST' : '';
-    return '${quoteIdentifier(selection.alias)} $direction$nulls';
+    return '${dialect.quoteIdentifier(selection.alias)} $direction$nulls';
   }
 }

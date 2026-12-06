@@ -3,6 +3,8 @@ import 'package:serinus_orm/src/query/sql_builder.dart';
 import 'package:test/test.dart';
 
 void main() {
+  const embeddingRef = ColumnRef('embedding');
+
   const embedding = ColumnMeta(
     name: 'embedding',
     property: 'embedding',
@@ -40,7 +42,7 @@ void main() {
     }.entries) {
       final builder = SqlBuilder();
       final sql = VectorDistanceExpression(
-        embedding,
+        embeddingRef,
         entry.key,
         query,
       ).compile(builder);
@@ -51,7 +53,7 @@ void main() {
 
   test('orders by a distance expression', () {
     final builder = SqlBuilder();
-    final order = VectorDistanceExpression(embedding, VectorMetric.cosine, [
+    final order = VectorDistanceExpression(embeddingRef, VectorMetric.cosine, [
       1,
       2,
       3,

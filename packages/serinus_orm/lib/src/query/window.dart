@@ -1,3 +1,4 @@
+import 'column_ref.dart';
 import 'field.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -13,29 +14,29 @@ enum WindowKind {
 
 /// A window function selection, e.g. `ROW_NUMBER() OVER (...)`.
 final class WindowSelection extends Selection {
-  const WindowSelection(
+  WindowSelection(
     this.kind, {
     required this.alias,
-    this.partitionBy = const [],
+    List<Object?> partitionBy = const [],
     this.orderBy = const [],
-  });
+  }) : partitionBy = _refs(partitionBy);
 
   final WindowKind kind;
 
   @override
   final String alias;
 
-  final List<Field<Object?>> partitionBy;
+  final List<ColumnRef> partitionBy;
   final List<OrderBy> orderBy;
 
   WindowSelection over({
-    List<Field<Object?>> partitionBy = const [],
+    List<Object?> partitionBy = const [],
     List<OrderBy> orderBy = const [],
   }) {
     return WindowSelection(
       kind,
       alias: alias,
-      partitionBy: partitionBy,
+      partitionBy: _refs(partitionBy),
       orderBy: orderBy,
     );
   }
@@ -52,8 +53,7 @@ final class WindowSelection extends Selection {
     final parts = <String>[];
     if (partitionBy.isNotEmpty) {
       parts.add(
-        'PARTITION BY '
-        '${partitionBy.map((field) => builder.column(field.column, qualifier: field.qualifier)).join(', ')}',
+        'PARTITION BY ${partitionBy.map((ref) => ref.sql(builder)).join(', ')}',
       );
     }
     if (orderBy.isNotEmpty) {
@@ -65,6 +65,20 @@ final class WindowSelection extends Selection {
     return '${kind.sql}()$over';
   }
 }
+
+/// Accepts either [Field] or [ColumnRef] values.
+List<ColumnRef> _refs(List<Object?> values) => [
+  for (final value in values)
+    switch (value) {
+      ColumnRef() => value,
+      Field() => value.ref,
+      _ => throw ArgumentError.value(
+        value,
+        'partitionBy',
+        'Expected a Field or ColumnRef',
+      ),
+    },
+];
 
 /// `ROW_NUMBER() OVER (...)`.
 WindowSelection rowNumber({String name = 'row_number'}) =>

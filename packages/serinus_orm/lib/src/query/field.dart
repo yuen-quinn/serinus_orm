@@ -1,7 +1,8 @@
 import '../metadata/metadata.dart';
+import 'column_ref.dart';
 import 'expression.dart';
-import 'predicate.dart';
 import 'json.dart';
+import 'predicate.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
 
@@ -26,96 +27,53 @@ final class Field<T> {
   /// Optional table alias or name used to qualify this column.
   final String? qualifier;
 
+  /// Column reference used by predicates, expressions and selections.
+  ColumnRef get ref => QualifiedColumn(column.name, qualifier: qualifier);
+
   /// Returns a copy of this field with [qualifier] applied.
   Field<T> withQualifier(String? qualifier) =>
       Field<T>(column, qualifier: qualifier);
 
   /// Typed expression form of this column.
-  Expression<T> get expr => ColumnExpression<T>(column, qualifier: qualifier);
+  Expression<T> get expr => ColumnExpression<T>(ref);
 
-  Predicate eq(T value) => comparePredicate(
-    column,
-    CompareOperator.eq,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate eq(T value) => compareRef(ref, CompareOperator.eq, _encode(value));
 
-  Predicate neq(T value) => comparePredicate(
-    column,
-    CompareOperator.neq,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate neq(T value) =>
+      compareRef(ref, CompareOperator.neq, _encode(value));
 
-  Predicate gt(T value) => comparePredicate(
-    column,
-    CompareOperator.gt,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate gt(T value) => compareRef(ref, CompareOperator.gt, _encode(value));
 
-  Predicate gte(T value) => comparePredicate(
-    column,
-    CompareOperator.gte,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate gte(T value) =>
+      compareRef(ref, CompareOperator.gte, _encode(value));
 
-  Predicate lt(T value) => comparePredicate(
-    column,
-    CompareOperator.lt,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate lt(T value) => compareRef(ref, CompareOperator.lt, _encode(value));
 
-  Predicate lte(T value) => comparePredicate(
-    column,
-    CompareOperator.lte,
-    _encode(value),
-    qualifier: qualifier,
-  );
+  Predicate lte(T value) =>
+      compareRef(ref, CompareOperator.lte, _encode(value));
 
   Predicate inList(Iterable<T> values) =>
-      inPredicate(column, values.map(_encode), qualifier: qualifier);
+      inRefPredicate(ref, values.map(_encode));
 
-  Predicate between(T lower, T upper) => betweenPredicate(
-    column,
-    _encode(lower),
-    _encode(upper),
-    qualifier: qualifier,
-  );
+  Predicate between(T lower, T upper) =>
+      betweenRefPredicate(ref, _encode(lower), _encode(upper));
 
-  Predicate isNull() =>
-      nullPredicate(column, isNull: true, qualifier: qualifier);
+  Predicate isNull() => nullRefPredicate(ref, isNull: true);
 
-  Predicate isNotNull() =>
-      nullPredicate(column, isNull: false, qualifier: qualifier);
+  Predicate isNotNull() => nullRefPredicate(ref, isNull: false);
 
   /// SQL `LIKE`. Intended for textual columns.
-  Predicate like(String pattern) =>
-      likePredicate(column, pattern, qualifier: qualifier);
+  Predicate like(String pattern) => likeRefPredicate(ref, pattern);
 
   /// SQL `ILIKE`. Intended for textual columns.
-  Predicate ilike(String pattern) => likePredicate(
-    column,
-    pattern,
-    caseInsensitive: true,
-    qualifier: qualifier,
-  );
+  Predicate ilike(String pattern) =>
+      likeRefPredicate(ref, pattern, caseInsensitive: true);
 
-  OrderBy asc({bool nullsLast = false}) => OrderBy(
-    column,
-    descending: false,
-    nullsLast: nullsLast,
-    qualifier: qualifier,
-  );
+  OrderBy asc({bool nullsLast = false}) =>
+      OrderBy(ref, descending: false, nullsLast: nullsLast);
 
-  OrderBy desc({bool nullsLast = false}) => OrderBy(
-    column,
-    descending: true,
-    nullsLast: nullsLast,
-    qualifier: qualifier,
-  );
+  OrderBy desc({bool nullsLast = false}) =>
+      OrderBy(ref, descending: true, nullsLast: nullsLast);
 
   Assignment set(T value) => Assignment(column, _encode(value));
 
@@ -127,7 +85,7 @@ final class Field<T> {
   Assignment increment(num delta) => Assignment.expression(
     column,
     BinaryExpression<Object?>(
-      ColumnExpression<Object?>(column),
+      ColumnExpression<Object?>(ref),
       BinaryOperator.add,
       ValueExpression<Object?>(delta),
     ),
@@ -136,57 +94,50 @@ final class Field<T> {
   Assignment setNow() => Assignment(column, DateTime.now().toUtc());
 
   /// Projects this column under [name].
-  Selection named(String name) =>
-      ColumnSelection(column, name, qualifier: qualifier);
+  Selection named(String name) => ColumnSelection(ref, name);
 
   /// Starts a typed `jsonb` path at [key].
-  JsonPath jsonAt(String key) => JsonPath(column, [key], qualifier: qualifier);
+  JsonPath jsonAt(String key) => JsonPath(ref, [key]);
 
   /// Starts a typed `jsonb` path.
   JsonPath jsonPath(List<String> segments) =>
-      JsonPath(column, List.unmodifiable(segments), qualifier: qualifier);
+      JsonPath(ref, List.unmodifiable(segments));
 
   AggregateSelection count({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.count,
     alias: name ?? 'count_${column.name}',
-    qualifier: qualifier,
   );
 
   AggregateSelection countDistinct({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.count,
     alias: name ?? 'count_distinct_${column.name}',
     distinct: true,
-    qualifier: qualifier,
   );
 
   AggregateSelection sum({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.sum,
     alias: name ?? 'sum_${column.name}',
-    qualifier: qualifier,
   );
 
   AggregateSelection avg({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.avg,
     alias: name ?? 'avg_${column.name}',
-    qualifier: qualifier,
   );
 
   AggregateSelection min({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.min,
     alias: name ?? 'min_${column.name}',
-    qualifier: qualifier,
   );
 
   AggregateSelection max({String? name}) => AggregateSelection(
-    column,
+    ref,
     AggregateFunction.max,
     alias: name ?? 'max_${column.name}',
-    qualifier: qualifier,
   );
 
   static Object? _encode(Object? value) => value is Enum ? value.name : value;
@@ -210,32 +161,27 @@ final class Assignment {
 /// Either a plain [column] or an [expression] such as a vector distance.
 final class OrderBy {
   const OrderBy(
-    ColumnMeta this.column, {
+    ColumnRef this.column, {
     this.descending = false,
     this.nullsLast = false,
-    this.qualifier,
   }) : expression = null;
 
   const OrderBy.expression(
     Expression<Object?> this.expression, {
     this.descending = false,
     this.nullsLast = false,
-  }) : column = null,
-       qualifier = null;
+  }) : column = null;
 
-  final ColumnMeta? column;
+  final ColumnRef? column;
   final Expression<Object?>? expression;
   final bool descending;
   final bool nullsLast;
-
-  /// Optional table alias or name used to qualify [column].
-  final String? qualifier;
 
   String compile([SqlBuilder? builder]) {
     final sqlBuilder = builder ?? SqlBuilder();
     final target = expression != null
         ? expression!.compile(sqlBuilder)
-        : sqlBuilder.column(column!, qualifier: qualifier);
+        : column!.sql(sqlBuilder);
     final direction = descending ? 'DESC' : 'ASC';
     final nulls = nullsLast ? ' NULLS LAST' : '';
     return '$target $direction$nulls';
@@ -269,10 +215,10 @@ extension VectorField on Field<List<double>> {
       );
     }
     return VectorDistanceExpression(
-      column,
+      ref,
       metric,
       query,
-      qualifier: qualifier,
+      dimensions: column.vectorDimensions,
     );
   }
 }

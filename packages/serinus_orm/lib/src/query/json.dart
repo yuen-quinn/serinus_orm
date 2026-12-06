@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../metadata/metadata.dart';
+import 'column_ref.dart';
 import 'predicate.dart';
 import 'selection.dart';
 import 'sql_builder.dart';
@@ -9,16 +9,12 @@ import 'sql_builder.dart';
 ///
 /// Keys are data paths, never SQL fragments.
 final class JsonPath {
-  const JsonPath(this.column, this.segments, {this.qualifier});
+  const JsonPath(this.column, this.segments);
 
-  final ColumnMeta column;
+  final ColumnRef column;
   final List<String> segments;
 
-  /// Optional table alias or name used to qualify the column.
-  final String? qualifier;
-
-  JsonPath at(String key) =>
-      JsonPath(column, [...segments, key], qualifier: qualifier);
+  JsonPath at(String key) => JsonPath(column, [...segments, key]);
 
   Predicate eq(Object? value) =>
       _JsonComparison(this, CompareOperator.eq, value);
@@ -50,7 +46,7 @@ final class JsonPath {
 
   String expressionSql({required bool text, SqlBuilder? builder}) {
     final sqlBuilder = builder ?? SqlBuilder();
-    var sql = sqlBuilder.column(column, qualifier: qualifier);
+    var sql = column.sql(sqlBuilder);
     for (var i = 0; i < segments.length; i++) {
       final isLast = i == segments.length - 1;
       final operator = isLast && text ? '->>' : '->';

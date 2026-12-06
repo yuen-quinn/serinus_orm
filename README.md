@@ -32,6 +32,7 @@ Implemented:
 - relation loading with `include` (hasMany / hasOne / belongsTo)
 - typed joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`) with aliases
 - dialect abstraction (`SqlDialect`, `PostgresDialect`) and `QueryPlan`
+- `ColumnRef` for unified, alias-aware column rendering
 - `toSql()` / `toQueryPlan()` for inspecting compiled SQL
 - optional SQL logging with elapsed time (`logQueries`, `queryLogger`)
 - projections, aggregates, GROUP BY / HAVING, window functions
