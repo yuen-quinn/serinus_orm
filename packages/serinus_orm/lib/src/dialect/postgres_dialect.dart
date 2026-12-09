@@ -38,7 +38,8 @@ final class PostgresDialect implements SqlDialect {
   String placeholder(int index) => '\$$index';
 
   @override
-  String vectorParameter(String placeholder) => '$placeholder::vector';
+  String vectorParameter(String placeholder, {bool half = false}) =>
+      '$placeholder::${half ? 'halfvec' : 'vector'}';
 
   @override
   String limitOffset({int? limit, int? offset}) {

@@ -75,6 +75,7 @@ final class ColumnSnapshot {
   final int? length;
   final ColumnType? elementType;
   final int? vectorDimensions;
+  final bool vectorHalf;
   final Object? defaultValue;
 
   const ColumnSnapshot({
@@ -87,6 +88,7 @@ final class ColumnSnapshot {
     this.length,
     this.elementType,
     this.vectorDimensions,
+    this.vectorHalf = false,
     this.defaultValue,
   });
 
@@ -100,6 +102,7 @@ final class ColumnSnapshot {
     length: column.length,
     elementType: column.elementType,
     vectorDimensions: column.vectorDimensions,
+    vectorHalf: column.vectorHalf,
     defaultValue: column.defaultValue,
   );
 
@@ -114,6 +117,7 @@ final class ColumnSnapshot {
     defaultValue: defaultValue,
     elementType: elementType,
     vectorDimensions: vectorDimensions,
+    vectorHalf: vectorHalf,
   );
 
   bool sameShape(ColumnSnapshot other) =>
@@ -121,7 +125,8 @@ final class ColumnSnapshot {
       nullable == other.nullable &&
       length == other.length &&
       elementType == other.elementType &&
-      vectorDimensions == other.vectorDimensions;
+      vectorDimensions == other.vectorDimensions &&
+      vectorHalf == other.vectorHalf;
 }
 
 /// One index in a [TableSnapshot].

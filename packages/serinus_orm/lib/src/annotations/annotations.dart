@@ -81,10 +81,16 @@ final class Uuid {
 ///
 /// Fixed dimensions map to `vector(n)`. Without dimensions the column is an
 /// unconstrained `vector`; length validation is then skipped.
+///
+/// Set [half] to store half-precision values in `halfvec(n)`. That halves the
+/// storage of both the column and its HNSW index, at the cost of precision.
 final class Vector {
   final int? dimensions;
 
-  const Vector({this.dimensions});
+  /// When true the column is `halfvec(n)` instead of `vector(n)`.
+  final bool half;
+
+  const Vector({this.dimensions, this.half = false});
 }
 
 /// Marks a `DateTime` field as PostgreSQL `date`.
@@ -155,7 +161,10 @@ enum IndexOpclass {
   textPatternOps('text_pattern_ops'),
   vectorCosineOps('vector_cosine_ops'),
   vectorL2Ops('vector_l2_ops'),
-  vectorIpOps('vector_ip_ops');
+  vectorIpOps('vector_ip_ops'),
+  halfvecCosineOps('halfvec_cosine_ops'),
+  halfvecL2Ops('halfvec_l2_ops'),
+  halfvecIpOps('halfvec_ip_ops');
 
   const IndexOpclass(this.sql);
 

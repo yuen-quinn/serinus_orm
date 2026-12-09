@@ -124,6 +124,7 @@ final class MigrationCodeGenerator {
         'elementType: ColumnType.${column.elementType!.name}',
       if (column.vectorDimensions != null)
         'vectorDimensions: ${column.vectorDimensions}',
+      if (column.vectorHalf) 'vectorHalf: true',
       if (column.defaultValue != null)
         'defaultValue: ${_literal(column.defaultValue!)}',
     ];

@@ -180,7 +180,9 @@ final class VectorDistanceExpression extends Expression<double> {
         'Expected $expected dimensions',
       );
     }
-    return '(${ref.sql(builder)} ${metric.sql} ${builder.bindVector(query)})';
+    final half = ref.meta?.vectorHalf ?? false;
+    return '(${ref.sql(builder)} ${metric.sql} '
+        '${builder.bindVector(query, half: half)})';
   }
 }
 

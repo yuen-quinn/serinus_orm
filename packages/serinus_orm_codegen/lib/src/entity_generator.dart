@@ -696,6 +696,7 @@ final class SerinusOrmGenerator extends GeneratorForAnnotation<Table> {
     if (column.vectorDimensions != null) {
       args.add('vectorDimensions: ${column.vectorDimensions}');
     }
+    if (column.vectorHalf) args.add('vectorHalf: true');
     return 'ColumnMeta(${args.join(', ')})';
   }
 
@@ -1152,6 +1153,7 @@ final class _ColumnSpec {
     required this.elementType,
     required this.elementDartType,
     this.vectorDimensions,
+    this.vectorHalf = false,
   });
 
   final String property;
@@ -1172,6 +1174,7 @@ final class _ColumnSpec {
   final String? elementType;
   final String? elementDartType;
   final int? vectorDimensions;
+  final bool vectorHalf;
 
   static _ColumnSpec from(
     FieldElement field, {
@@ -1237,6 +1240,7 @@ final class _ColumnSpec {
       type = 'date';
     }
     int? vectorDimensions;
+    var vectorHalf = false;
     if (vector != null) {
       if (!_isList(field.type)) {
         throw InvalidGenerationSourceError(
@@ -1244,8 +1248,10 @@ final class _ColumnSpec {
           element: field,
         );
       }
+      final reader = ConstantReader(vector);
       type = 'vector';
-      vectorDimensions = ConstantReader(vector).peek('dimensions')?.intValue;
+      vectorDimensions = reader.peek('dimensions')?.intValue;
+      vectorHalf = reader.peek('half')?.boolValue ?? false;
     }
 
     return _ColumnSpec(
@@ -1267,6 +1273,7 @@ final class _ColumnSpec {
       elementType: elementType,
       elementDartType: elementDartType,
       vectorDimensions: vectorDimensions,
+      vectorHalf: vectorHalf,
     );
   }
 }

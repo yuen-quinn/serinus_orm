@@ -67,6 +67,10 @@ final class ColumnMeta {
   /// Fixed dimensions for [ColumnType.vector], when declared as `vector(n)`.
   final int? vectorDimensions;
 
+  /// Whether a [ColumnType.vector] column stores half-precision values
+  /// (`halfvec(n)` instead of `vector(n)`).
+  final bool vectorHalf;
+
   const ColumnMeta({
     required this.name,
     required this.property,
@@ -83,6 +87,7 @@ final class ColumnMeta {
     this.defaultValue,
     this.elementType,
     this.vectorDimensions,
+    this.vectorHalf = false,
   });
 
   bool get isSnowflake => idStrategy == IdStrategy.snowflake;

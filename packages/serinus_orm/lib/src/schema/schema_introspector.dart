@@ -58,6 +58,7 @@ ORDER BY table_schema, table_name, ordinal_position
         autoIncrement:
             isIdentity || (columnDefault?.startsWith('nextval(') ?? false),
         length: row.getIntOrNull('character_maximum_length'),
+        vectorHalf: udtName == 'halfvec',
         defaultValue: null,
       );
     }
@@ -97,6 +98,7 @@ WHERE tc.constraint_type = 'PRIMARY KEY'
           length: column.length,
           elementType: column.elementType,
           vectorDimensions: column.vectorDimensions,
+          vectorHalf: column.vectorHalf,
           defaultValue: column.defaultValue,
         );
       }
@@ -159,6 +161,7 @@ ORDER BY n.nspname, t.relname, i.relname
             length: column.length,
             elementType: column.elementType,
             vectorDimensions: column.vectorDimensions,
+            vectorHalf: column.vectorHalf,
             defaultValue: column.defaultValue,
           );
         }
@@ -217,7 +220,7 @@ ColumnType _baseType(String udtName) {
     'uuid' => ColumnType.uuid,
     'json' || 'jsonb' => ColumnType.jsonb,
     'bytea' => ColumnType.bytea,
-    'vector' => ColumnType.vector,
+    'vector' || 'halfvec' => ColumnType.vector,
     _ => ColumnType.text,
   };
 }

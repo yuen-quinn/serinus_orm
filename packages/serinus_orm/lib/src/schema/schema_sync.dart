@@ -89,10 +89,10 @@ final class SchemaSync {
       ColumnType.jsonb => 'jsonb',
       ColumnType.bytea => 'bytea',
       ColumnType.array => _arrayType(column),
-      ColumnType.vector =>
-        column.vectorDimensions == null
-            ? 'vector'
-            : 'vector(${column.vectorDimensions})',
+      ColumnType.vector => column.vectorDimensions == null
+          ? (column.vectorHalf ? 'halfvec' : 'vector')
+          : '${column.vectorHalf ? 'halfvec' : 'vector'}'
+                '(${column.vectorDimensions})',
     };
 
     if (column.type == ColumnType.text && column.length != null) {

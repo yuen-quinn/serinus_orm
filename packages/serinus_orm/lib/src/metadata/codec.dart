@@ -7,6 +7,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:postgres/postgres.dart' show UndecodedBytes;
@@ -23,11 +24,15 @@ abstract interface class ValueDecoder {
   Object? decode(ColumnMeta column, Object? value);
 }
 
-/// A PostgreSQL value ready to be bound with an explicit `::vector` cast.
+/// A PostgreSQL value ready to be bound with an explicit `::vector` or
+/// `::halfvec` cast.
 final class VectorParameter {
-  const VectorParameter(this.values);
+  const VectorParameter(this.values, {this.half = false});
 
   final List<double> values;
+
+  /// Whether the value should be cast to `halfvec` instead of `vector`.
+  final bool half;
 
   String get text => '[${values.join(',')}]';
 }
@@ -114,7 +119,7 @@ final class _VectorEncoder implements ValueEncoder {
         'Expected $dimensions dimensions',
       );
     }
-    return VectorParameter(vector);
+    return VectorParameter(vector, half: column.vectorHalf);
   }
 }
 
@@ -122,16 +127,27 @@ final class _VectorDecoder implements ValueDecoder {
   const _VectorDecoder();
 
   @override
-  Object? decode(ColumnMeta column, Object? value) => parseVector(value);
+  Object? decode(ColumnMeta column, Object? value) =>
+      parseVector(value, half: column.vectorHalf);
 }
 
 /// Parses a pgvector text or binary value such as `[0.1,0.2]`.
-List<double>? parseVector(Object? value) {
+///
+/// [half] declares that the value is a `halfvec`; it is also inferred from the
+/// binary payload length so a decoder can read both formats.
+List<double>? parseVector(Object? value, {bool half = false}) {
   if (value == null) return null;
   if (value is UndecodedBytes) {
-    if (!value.isBinary) return parseVector(value.asString);
+    if (!value.isBinary) return parseVector(value.asString, half: half);
     final data = ByteData.sublistView(value.bytes);
     final dimensions = data.getUint16(0);
+    final payload = value.bytes.length - 4;
+    if (half || payload == dimensions * 2) {
+      return [
+        for (var i = 0; i < dimensions; i++)
+          _decodeHalf(data.getUint16(4 + i * 2)),
+      ];
+    }
     return [for (var i = 0; i < dimensions; i++) data.getFloat32(4 + i * 4)];
   }
   if (value is List) {
@@ -147,6 +163,22 @@ List<double>? parseVector(Object? value) {
       : text;
   if (body.trim().isEmpty) return const [];
   return [for (final part in body.split(',')) double.parse(part.trim())];
+}
+
+/// Converts one IEEE 754 binary16 bit pattern to a double.
+double _decodeHalf(int bits) {
+  final sign = (bits & 0x8000) == 0 ? 1.0 : -1.0;
+  final exponent = (bits >> 10) & 0x1f;
+  final mantissa = bits & 0x3ff;
+  if (exponent == 0) {
+    return sign * mantissa * math.pow(2, -24).toDouble();
+  }
+  if (exponent == 0x1f) {
+    return mantissa == 0 ? sign * double.infinity : double.nan;
+  }
+  return sign *
+      (1 + mantissa / 1024) *
+      math.pow(2, exponent - 15).toDouble();
 }
 
 /// Encodes [value] for its PostgreSQL [column].

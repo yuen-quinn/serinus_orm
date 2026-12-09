@@ -67,16 +67,19 @@ final class SqlBuilder {
   }
 
   String bind(Object? value) {
-    if (value is VectorParameter) return bindVector(value.values);
+    if (value is VectorParameter) {
+      return bindVector(value.values, half: value.half);
+    }
     if (inlineLiterals) return _literal(value);
     return _bind(value);
   }
 
-  /// Binds a pgvector value with the explicit `::vector` cast the driver needs.
-  String bindVector(List<double> values) {
-    final parameter = VectorParameter(values);
+  /// Binds a pgvector value with the explicit `::vector` / `::halfvec` cast
+  /// the driver needs.
+  String bindVector(List<double> values, {bool half = false}) {
+    final parameter = VectorParameter(values, half: half);
     if (inlineLiterals) return _literal(parameter);
-    return dialect.vectorParameter(_bind(parameter.text));
+    return dialect.vectorParameter(_bind(parameter.text), half: half);
   }
 
   /// Binds through the outer builder when a nested statement is being rendered,
@@ -96,7 +99,9 @@ final class SqlBuilder {
 
   static String _literal(Object? value) {
     if (value == null) return 'NULL';
-    if (value is VectorParameter) return "'${value.text}'::vector";
+    if (value is VectorParameter) {
+      return "'${value.text}'::${value.half ? 'halfvec' : 'vector'}";
+    }
     if (value is bool) return value ? 'TRUE' : 'FALSE';
     if (value is num) return value.toString();
     if (value is String) return "'${value.replaceAll("'", "''")}'";

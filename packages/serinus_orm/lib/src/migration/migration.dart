@@ -35,6 +35,7 @@ final class ColumnSpec {
   final Object? defaultValue;
   final ColumnType? elementType;
   final int? vectorDimensions;
+  final bool vectorHalf;
 
   const ColumnSpec(
     this.name,
@@ -47,6 +48,7 @@ final class ColumnSpec {
     this.defaultValue,
     this.elementType,
     this.vectorDimensions,
+    this.vectorHalf = false,
   });
 
   ColumnMeta toColumnMeta() => ColumnMeta(
@@ -61,6 +63,7 @@ final class ColumnSpec {
     defaultValue: defaultValue,
     elementType: elementType,
     vectorDimensions: vectorDimensions,
+    vectorHalf: vectorHalf,
   );
 }
 

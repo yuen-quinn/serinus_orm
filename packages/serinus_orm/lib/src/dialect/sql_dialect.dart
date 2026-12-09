@@ -24,7 +24,7 @@ abstract interface class SqlDialect {
   String placeholder(int index);
 
   /// Placeholder with the cast needed to bind a pgvector value.
-  String vectorParameter(String placeholder);
+  String vectorParameter(String placeholder, {bool half = false});
 
   /// Appends `LIMIT` / `OFFSET` to a statement.
   String limitOffset({int? limit, int? offset});
